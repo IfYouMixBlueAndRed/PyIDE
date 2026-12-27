@@ -47,6 +47,34 @@ h4{margin:12px 0 4px;color:var(--blue)}
 .bad{background:#5c2233}.now{background:#4a4318}.bps{width:16px}.dot{color:#ff5c6c;padding-left:3px}
 .err{color:#ff7b88}.link{color:var(--blue);text-decoration:underline}
 .CodeMirror-hints{font-size:16px;z-index:20}.CodeMirror-hint{padding:6px 10px}
+
+:root{--line:#ffffff12;--ease:cubic-bezier(.2,.8,.2,1)}
+header{padding:8px 6px;border-bottom:1px solid var(--line)}
+header button{width:42px;height:42px;padding:0;border-radius:50%}
+#title{font-size:16px}
+#go{background:var(--gold);color:var(--bg)}#go svg{fill:currentColor}
+button{transition:transform .12s var(--ease),background-color .2s,opacity .2s}
+button:active{transform:scale(.92)}
+.tab{transition:background-color .2s,color .2s}
+#keys{border-top:1px solid var(--line)}#keys button:active{background:var(--key);transform:none}
+#drawer{box-shadow:12px 0 40px #0008;animation:left .28s var(--ease)}
+#drawer .item{border-radius:0 24px 24px 0;margin-right:10px}#drawer .item:active{background:var(--key);transform:none}
+#shade,#dlg{animation:fade .2s}
+#menu{border:1px solid var(--line);min-width:190px;transform-origin:top right;animation:pop .18s var(--ease)}
+.page.on{animation:up .3s var(--ease)}
+#p-console{top:42%;border-radius:20px 20px 0 0;box-shadow:0 -10px 40px #000a;transition:top .3s var(--ease)}
+#p-console.tall{top:0;border-radius:0}
+@media(max-height:500px){#p-console{top:0}}
+#dlg{position:fixed;inset:0;background:#0009;z-index:10;display:flex;align-items:flex-start;justify-content:center;padding:18vh 24px}
+#dlg form{width:100%;max-width:360px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;animation:pop .2s var(--ease)}
+#dlg input{width:100%}#dlg h4{margin:0 0 12px;color:var(--text);font-size:16px;word-break:break-all}
+#dlg .row{justify-content:flex-end;padding:14px 0 0}#dk{background:var(--gold);color:var(--bg);font-weight:bold}
+#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 18px;border-radius:20px;font-size:14px;z-index:11;animation:fade .2s}
+@keyframes fade{from{opacity:0}}
+@keyframes left{from{transform:translateX(-100%)}}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+@keyframes pop{from{transform:scale(.9);opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
@@ -55,10 +83,12 @@ h4{margin:12px 0 4px;color:var(--blue)}
   <button onclick="$('menu').hidden=!$('menu').hidden">⋮</button>
 </header>
 <div id="menu" hidden onclick="this.hidden=true">
-  <button onclick="save()">Save</button><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button>
+  <button onclick="save(); toast('Saved')">Save</button><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button>
   <button onclick="gotoLine()">Go to line</button><button onclick="cm.toggleComment({indent:true})">Toggle comment</button>
   <button onclick="renameFile()">Rename file</button><button onclick="debug()">Debug file</button>
 </div>
+<div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
+<div id="toast" hidden></div>
 <div id="shade" hidden onclick="drawer(false)"></div>
 <div id="drawer" hidden>
   <button class="item" onclick="term()"><svg viewBox="0 0 24 24"><path d="M4 6l6 6-6 6M12 19h8"/></svg>Terminal</button>
@@ -84,7 +114,7 @@ h4{margin:12px 0 4px;color:var(--blue)}
   <div class="row" id="keys"></div>
 </section>
 <section id="p-console" class="page">
-  <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="run()">▶</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
+  <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="$('p-console').classList.toggle('tall')">⤢</button><button onclick="run()">▶</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
   <pre id="log">Preparing Python...
 </pre>
   <div class="row"><input id="inp" placeholder="input() goes here" onkeydown="if(event.key==='Enter')send()"><button onclick="send()">Send</button></div>
@@ -133,7 +163,8 @@ function go(name){
   if(name === 'debug') listBreakpoints();
 }
 function back(){
-  if(!$('menu').hidden) $('menu').hidden = true;
+  if(closeDialog) closeDialog(null);
+  else if(!$('menu').hidden) $('menu').hidden = true;
   else if(!$('drawer').hidden) drawer(false);
   else if(document.querySelector('.page.on')) go('editor');
   else if(!$('findbar').hidden) $('findbar').hidden = true;
@@ -244,26 +275,44 @@ function replaceAll(){
   $('status').textContent = `Replaced ${count}`;
 }
 function openFile(name){ save(); show(name); }
-function newFile(){
-  let n = (prompt('File name, or folder/file.py') || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+let toastTimer, closeDialog = null;
+function toast(text){
+  $('toast').textContent = text; $('toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 1600);
+}
+// value === null gives a confirmation with no text box
+function dialog(title, value, label){
+  if(closeDialog) closeDialog(null);
+  $('dt').textContent = title; $('di').hidden = value === null; $('di').value = value || '';
+  $('dk').textContent = label; $('dlg').hidden = false;
+  if(value !== null){ $('di').focus(); $('di').select(); }
+  return new Promise(done => {
+    closeDialog = result => { closeDialog = null; $('dlg').hidden = true; done(result); };
+    $('df').onsubmit = e => { e.preventDefault(); closeDialog(value === null ? true : $('di').value.trim()); };
+    $('dc').onclick = () => closeDialog(null);
+  });
+}
+const clean = n => (n || '').replace(/\\/g, '/').replace(/^\/+/, '');
+async function newFile(){
+  let n = clean(await dialog('New file (name or folder/name.py)', '', 'Create'));
   if(!n) return;
   if(!n.includes('.')) n += '.py';
   save();
   if(!JSON.parse(Py.list()).includes(n)) Py.save(n, '');
-  show(n);
+  show(n); drawer(false);
 }
-function renameFile(){
-  const n = (prompt('New name', cur) || '').trim().replace(/^\/+/, '');
-  if(!n || n === cur) return;
+async function renameFile(){
+  const old = cur, n = clean(await dialog('Rename file', old, 'Rename'));
+  if(!n || n === old || old !== cur) return;
   save();
-  if(!Py.rename(cur, n)) return alert('Could not rename. That name may already exist.');
-  if(docs[cur]) docs[n] = docs[cur];
-  delete docs[cur];
-  tabs = tabs.map(t => t === cur ? n : t);
+  if(!Py.rename(old, n)) return toast('That name may already exist');
+  if(docs[old]) docs[n] = docs[old];
+  delete docs[old];
+  tabs = tabs.map(t => t === old ? n : t);
   show(n);
 }
-function gotoLine(){
-  const n = parseInt(prompt('Go to line'), 10);
+async function gotoLine(){
+  const n = parseInt(await dialog('Go to line', '', 'Go'), 10);
   if(n > 0){ cm.setCursor(n - 1, 0); cm.focus(); }
 }
 function session(title, start){
@@ -272,13 +321,14 @@ function session(title, start){
 }
 function term(){ session('Terminal', () => Py.shell()); }
 function repl(){ session('Interpreter', () => Py.repl()); }
-function delFile(){
-  if(!confirm('Delete ' + cur + '?')) return;
+async function delFile(){
+  const old = cur;
+  if(!await dialog('Delete ' + old + '?', null, 'Delete') || old !== cur) return;
   clearTimeout(timer);
-  Py.del(cur);
-  delete docs[cur];
+  Py.del(old);
+  delete docs[old];
   cur = null;
-  show();
+  show(); toast('Deleted');
 }
 function run(){ if($('go').disabled) return; save(); resume(); clearLog(); $('ctitle').textContent = 'Output'; go('console'); Py.run(cur); }
 const points = {};
