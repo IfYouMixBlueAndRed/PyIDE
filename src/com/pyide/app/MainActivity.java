@@ -122,6 +122,38 @@ public class MainActivity extends Activity {
         return file(from).renameTo(target);
     }
 
+    void folderNames(File folder, String prefix, List<String> found) {
+        File[] items = folder.listFiles();
+        if (items == null) return;
+        for (File f : items) {
+            if (!f.isDirectory() || f.getName().startsWith(".") || f.getName().equals("__pycache__")) continue;
+            found.add(prefix + f.getName());
+            folderNames(f, prefix + f.getName() + "/", found);
+        }
+    }
+
+    @JavascriptInterface
+    public String folders() {
+        List<String> names = new ArrayList<>();
+        folderNames(projects, "", names);
+        return new JSONArray(names).toString();
+    }
+
+    @JavascriptInterface
+    public boolean mkdir(String name) {
+        return file(name).mkdirs();
+    }
+
+    @JavascriptInterface
+    public boolean rmdir(String name) {
+        File dir = file(name);
+        File cache = new File(dir, "__pycache__");
+        File[] old = cache.listFiles();
+        if (old != null) for (File c : old) c.delete();
+        cache.delete();
+        return inside(dir, projects) && dir.delete();
+    }
+
     @JavascriptInterface
     public void del(String name) {
         File f = file(name);
@@ -131,7 +163,6 @@ public class MainActivity extends Activity {
             File[] old = cache.listFiles();
             if (old != null) for (File c : old) c.delete();
             cache.delete();
-            if (!d.delete()) break;
         }
     }
 

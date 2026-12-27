@@ -6,101 +6,88 @@
 <link rel="stylesheet" href="monokai.min.css">
 <link rel="stylesheet" href="eclipse.min.css">
 <link rel="stylesheet" href="show-hint.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
 <style>
-:root{--bg:#16181d;--panel:#1f232b;--key:#2b303a;--text:#e6e8ec;--mute:#8d94a3;--blue:#55b6e0;--gold:#3ec9a7}
+:root{--bg:#15171c;--panel:#1d2027;--key:#2a2e38;--text:#e7e9ee;--mute:#8b93a3;--accent:#3ec9a7;--on:#08130f;--kw:#c792ea;--str:#a5e08c;--num:#f7a76c;--def:#6cc4ff}
+[data-theme=aurora]{--bg:#0e0d21;--panel:#17152f;--key:#27244d;--accent:#9d8bff;--on:#0e0d21;--kw:#d59bff;--str:#5ff2b8}
+[data-theme=light]{--bg:#fff;--panel:#f1f3f6;--key:#e2e6ec;--text:#1c2330;--mute:#667085;--accent:#0b7a63;--on:#fff;--kw:#8b2fc9;--str:#2e7d32;--num:#b45309;--def:#0b63b6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:sans-serif}
-body{display:flex;flex-direction:column}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 [hidden]{display:none!important}
-button,input{background:var(--key);color:var(--text);border:0;border-radius:10px;padding:10px 14px;font-size:15px}
-button:active{filter:brightness(1.4)}button:disabled{opacity:.4}
-input{flex:1;min-width:0;border:1px solid transparent}input:focus{outline:0;border-color:var(--blue)}
-header,.row{display:flex;gap:6px;padding:8px;align-items:center;flex-shrink:0;overflow-x:auto}
-header{background:var(--panel)}header button{background:none;font-size:20px;padding:6px 9px}
+button,input{background:var(--key);color:var(--text);border:0;border-radius:12px;padding:11px 14px;font-size:15px;min-height:44px;transition:transform .12s}
+button:active{transform:scale(.94)}button:disabled{opacity:.4}
+input{flex:1;min-width:0}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;vertical-align:middle}
+header,.row{display:flex;gap:8px;padding:8px;align-items:center;flex-shrink:0;overflow-x:auto}
+header button{background:none;padding:0;width:44px;font-size:20px}
 #name{flex:1;min-width:0}#title{font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pos{font-size:11px;color:var(--mute)}
-svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;flex-shrink:0}
-#go{color:var(--gold)}
+header #go,#go,#dk{background:var(--accent);color:var(--on)}#go svg{fill:currentColor}
+.runlow #p-editor #go{margin:6px 8px}
 section{flex:1;min-height:0;display:none;flex-direction:column}section.on{display:flex}
-#tabs{padding:6px 8px;background:var(--panel)}
-.tab{display:flex;gap:10px;padding:7px 12px;border-radius:8px;font-size:13px;white-space:nowrap;color:var(--mute)}
-.tab.on{color:var(--text);background:var(--key);box-shadow:inset 0 -2px var(--gold)}
-#ed{flex:1;min-height:0}.CodeMirror{height:100%}
-.cm-s-dracula.CodeMirror,.cm-s-dracula .CodeMirror-gutters{background:var(--bg)!important}
-#status{padding:2px 10px;font-size:13px;color:var(--gold)}#status:empty{display:none}
-#keys{display:grid;grid-template-columns:repeat(8,1fr);gap:1px;background:var(--panel);flex-shrink:0}
-#keys button{background:none;border-radius:0;padding:11px 0;font:14px monospace}#keys button.held{background:var(--gold);color:var(--bg)}
-.new::after{content:'•';color:var(--gold);margin-left:auto}
-#drawer .item{display:flex;gap:14px;align-items:center;background:none;text-align:left;padding:12px 18px}
-#drawer{overflow-y:auto}#drawer>*{flex-shrink:0}
-.page{position:fixed;inset:0;background:var(--bg);z-index:5}.page>.row:first-child{background:var(--panel)}
-.scroll{flex:1;overflow:auto;padding:10px}
-#log{flex:1;overflow:auto;margin:0;padding:10px;background:#090c15;white-space:pre-wrap;word-break:break-word}
-#shade{position:fixed;inset:0;background:#0009;z-index:6}
-#drawer{position:fixed;top:0;bottom:0;left:0;width:84%;max-width:360px;background:var(--panel);z-index:7;display:flex;flex-direction:column;border-radius:0 16px 16px 0}
-#list{font-size:14px}#list summary{margin:0;padding:9px 0}#list details{padding:0 0 0 12px;font:inherit}
-#list button{display:block;width:100%;text-align:left;background:none;padding:10px 8px}#list button.on{background:var(--key)}
-#menu{position:fixed;top:52px;right:8px;background:var(--key);border-radius:12px;z-index:8;display:flex;flex-direction:column;box-shadow:0 8px 24px #0009}
-#menu button{text-align:left;padding:13px 22px}
-#dbg button{flex:1}
-details,.leaf{font:13px monospace;padding:3px 0 3px 14px;word-break:break-all}summary{margin-left:-14px}
-h4{margin:12px 0 4px;color:var(--blue)}
-.bad{background:#5c2233}.now{background:#4a4318}.bps{width:16px}.dot{color:#ff5c6c;padding-left:3px}
-.err{color:#ff7b88}.link{color:var(--blue);text-decoration:underline}
-.CodeMirror-hints{font-size:16px;z-index:20}.CodeMirror-hint{padding:6px 10px}
-
-:root{--line:#ffffff12;--ease:cubic-bezier(.2,.8,.2,1)}
-header{padding:8px 6px;border-bottom:1px solid var(--line)}
-header button{width:42px;height:42px;padding:0;border-radius:50%}
-#title{font-size:16px}
-#go{background:var(--gold);color:var(--bg)}#go svg{fill:currentColor}
-button{transition:transform .12s var(--ease),background-color .2s,opacity .2s}
-button:active{transform:scale(.92)}
-.tab{transition:background-color .2s,color .2s}
-#keys{border-top:1px solid var(--line)}#keys button:active{background:var(--key);transform:none}
-#drawer{box-shadow:12px 0 40px #0008;animation:left .28s var(--ease)}
-#drawer .item{border-radius:0 24px 24px 0;margin-right:10px}#drawer .item:active{background:var(--key);transform:none}
-#shade,#dlg{animation:fade .2s}
-#menu{border:1px solid var(--line);min-width:190px;transform-origin:top right;animation:pop .18s var(--ease)}
-.page.on{animation:up .3s var(--ease)}
-#p-console{top:42%;border-radius:20px 20px 0 0;box-shadow:0 -10px 40px #000a;transition:top .3s var(--ease)}
-#p-console.tall{top:0;border-radius:0}
+#tabs{padding:0 8px;gap:2px;background:var(--panel)}
+.tab{display:flex;gap:10px;padding:11px 12px;font-size:13px;white-space:nowrap;color:var(--mute);border-bottom:2px solid transparent}.tab.on{color:var(--text);border-color:var(--accent)}
+#ed{flex:1;min-height:0}.CodeMirror{height:100%;font-family:'JetBrains Mono',monospace;line-height:1.6}
+.cm-s-app.CodeMirror{background:var(--bg);color:var(--text)}.cm-s-app .CodeMirror-gutters{background:var(--bg);border:0}
+.cm-s-app .CodeMirror-linenumber{color:var(--mute)}.cm-s-app .CodeMirror-cursor{border-left:2px solid var(--accent)}
+.cm-s-app .CodeMirror-selected{background:#7f8cff44}
+.cm-s-app .cm-keyword{color:var(--kw)}.cm-s-app .cm-string{color:var(--str)}.cm-s-app .cm-number,.cm-s-app .cm-atom{color:var(--num)}
+.cm-s-app .cm-def,.cm-s-app .cm-builtin{color:var(--def)}.cm-s-app .cm-comment{color:var(--mute);font-style:italic}
+.cm-line-on{background:#8881}
+#status{padding:4px 12px;font-size:13px;color:var(--num)}#status:empty{display:none}
+#keys{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;padding:6px 4px;background:var(--panel);flex-shrink:0}
+#keys button{padding:0;font:14px monospace;border-radius:8px}#keys button.held{background:var(--accent);color:var(--on)}
+.page{position:fixed;inset:0;background:var(--bg);z-index:5}.page.on{animation:up .25s}
+#p-console{top:42%;background:var(--panel);border-radius:20px 20px 0 0;box-shadow:0 -8px 30px #0006}#p-console.tall{top:0;border-radius:0}
 @media(max-height:500px){#p-console{top:0}}
-#dlg{position:fixed;inset:0;background:#0009;z-index:10;display:flex;align-items:flex-start;justify-content:center;padding:18vh 24px}
-#dlg form{width:100%;max-width:360px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;animation:pop .2s var(--ease)}
-#dlg input{width:100%}#dlg h4{margin:0 0 12px;color:var(--text);font-size:16px;word-break:break-all}
-#dlg .row{justify-content:flex-end;padding:14px 0 0}#dk{background:var(--gold);color:var(--bg);font-weight:bold}
-#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 18px;border-radius:20px;font-size:14px;z-index:11;animation:fade .2s}
-@keyframes fade{from{opacity:0}}
-@keyframes left{from{transform:translateX(-100%)}}
-@keyframes up{from{transform:translateY(40px);opacity:0}}
-@keyframes pop{from{transform:scale(.9);opacity:0}}
+.scroll{flex:1;overflow:auto;padding:8px}
+#log{flex:1;overflow:auto;margin:0 8px;padding:10px;border-radius:12px;background:var(--bg);white-space:pre-wrap;word-break:break-word;font:13px/1.6 'JetBrains Mono',monospace}
+#shade,#dlg,#menu{position:fixed;inset:0;background:#0007;animation:fade .2s}#shade{z-index:6}
+#drawer{position:fixed;top:0;bottom:0;left:0;width:84%;max-width:360px;background:var(--panel);z-index:7;display:flex;flex-direction:column;animation:left .25s}
+#list{font-size:14px}#list summary{padding:12px 0}#list details{padding-left:12px}
+#list button{display:block;width:100%;text-align:left;background:none}#list button.on{background:var(--key)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px;flex-shrink:0}
+.grid button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;padding:10px 2px}
+#menu{z-index:8;display:flex;align-items:flex-end}.sheet{width:100%;background:var(--panel);border-radius:22px 22px 0 0;padding:6px 0 10px;animation:up .25s}
+.sheet .grid{grid-template-columns:repeat(4,1fr);padding:5px 10px}
+#dlg{z-index:10;display:flex;align-items:flex-start;justify-content:center;padding:18vh 24px}
+#dlg form{width:100%;max-width:360px;background:var(--panel);border-radius:18px;padding:18px}#dlg input{width:100%}#dlg .row{justify-content:flex-end;padding:14px 0 0}
+#toast{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 18px;border-radius:20px;z-index:11}
+.set{justify-content:space-between;padding:8px 14px}.pick{border:2px solid transparent;flex:1}.pick.on{border-color:var(--accent)}
+.new::after{content:'•';color:var(--accent)}
+#dbg button{flex:1}details,.leaf{font:13px monospace;padding:3px 0 3px 14px;word-break:break-all}summary{margin-left:-14px}h4{margin:8px 12px 2px;color:var(--mute);font-size:13px}
+.bad{background:#e5484d33}.now{background:#e2b71433}.bps{width:16px}.dot{color:#e5484d;padding-left:3px}.err{color:#e5484d}.link{color:var(--def);text-decoration:underline}
+.CodeMirror-hints{font-size:16px;z-index:20}.CodeMirror-hint{padding:8px 10px}
+@keyframes fade{from{opacity:0}}@keyframes left{from{transform:translateX(-100%)}}@keyframes up{from{transform:translateY(40px);opacity:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.add{align-self:center;background:none;min-height:36px;padding:0 10px;color:var(--mute)}.add svg{width:18px;height:18px}
+#add{position:fixed;inset:0;background:#0007;z-index:9;display:flex;align-items:center;justify-content:center;animation:fade .2s}
+#add div{width:240px;background:var(--panel);border-radius:16px;padding:6px 10px 12px;display:flex;flex-direction:column;gap:8px}
+#add .x{align-self:flex-end;background:none;font-size:20px}
+#list summary{display:flex;align-items:center;gap:4px;margin:0;list-style:none}#list summary span{flex:1}
+#list summary button{width:40px;text-align:center;padding:0}#list summary svg{width:18px;height:18px;color:var(--accent)}
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
   <button id="go" onclick="run()" disabled><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
-  <button onclick="openFind()"><svg viewBox="0 0 24 24"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5"/></svg></button>
   <button onclick="$('menu').hidden=!$('menu').hidden">⋮</button>
 </header>
-<div id="menu" hidden onclick="this.hidden=true">
-  <button onclick="save(); toast('Saved')">Save</button><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button>
-  <button onclick="gotoLine()">Go to line</button><button onclick="cm.toggleComment({indent:true})">Toggle comment</button>
-  <button onclick="renameFile()">Rename file</button><button onclick="debug()">Debug file</button>
-</div>
+<div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
+<h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
+<h4>This file</h4><div class="grid"><button onclick="renameFile()">Rename</button><button onclick="save(); Py.exportFile(cur)">Export</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button><button onclick="delFile()">Delete</button></div>
+</div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
 <div id="toast" hidden></div>
+<div id="add" hidden onclick="this.hidden=true"><div onclick="event.stopPropagation()">
+  <button class="x" aria-label="Close" onclick="$('add').hidden=true">×</button>
+  <button onclick="$('add').hidden=true; newFile()">Create New File</button>
+  <button onclick="$('add').hidden=true; save(); Py.importFile()">Open File</button>
+</div></div>
 <div id="shade" hidden onclick="drawer(false)"></div>
 <div id="drawer" hidden>
-  <button class="item" onclick="term()"><svg viewBox="0 0 24 24"><path d="M4 6l6 6-6 6M12 19h8"/></svg>Terminal</button>
-  <button class="item" onclick="repl()"><svg viewBox="0 0 24 24"><path d="M8 5l-5 7 5 7M16 5l5 7-5 7"/></svg>Interpreter</button>
-  <button class="item" onclick="go('packages')"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Pip install</button>
-  <button class="item" id="n-console" onclick="go('console')"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 10h8M8 14h5"/></svg>Output</button>
-  <button class="item" id="n-debug" onclick="go('debug')"><svg viewBox="0 0 24 24"><path d="M9 9h6v8a3 3 0 01-6 0zM12 3v3M4 12h5M15 12h5M5 19l4-2M19 19l-4-2"/></svg>Debugger</button>
-  <button class="item" onclick="go('settings')"><svg viewBox="0 0 24 24"><path d="M4 8h10M18 8h2M4 16h2M10 16h10M16 6v4M8 14v4"/></svg>Settings</button>
-  <h4 style="padding:0 18px">Files</h4>
-  <div class="row"><button onclick="newFile()">＋ New</button><button onclick="Py.importFile()">Import</button><button onclick="delFile()">Delete</button></div>
-  <div class="row"><button onclick="save(); Py.exportFile(cur)">Export file</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button></div>
-  <div class="scroll" id="list"></div>
+<div class="row"><b style="flex:1;padding-left:6px">Folders</b><button onclick="newFolder()">＋ New folder</button></div>
+<div class="scroll" id="list"></div>
+<div class="grid"><button onclick="term()"><svg viewBox="0 0 24 24"><path d="M4 6l6 6-6 6M12 19h8"/></svg>Terminal</button><button onclick="repl()"><svg viewBox="0 0 24 24"><path d="M8 5l-5 7 5 7M16 5l5 7-5 7"/></svg>Python</button><button onclick="go('packages')"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Pip</button><button id="n-console" onclick="go('console')"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 10h8M8 14h5"/></svg>Output</button><button id="n-debug" onclick="go('debug')"><svg viewBox="0 0 24 24"><path d="M9 9h6v8a3 3 0 01-6 0zM12 3v3M4 12h5M15 12h5M5 19l4-2M19 19l-4-2"/></svg>Debugger</button><button onclick="go('settings')"><svg viewBox="0 0 24 24"><path d="M4 8h10M18 8h2M4 16h2M10 16h10M16 6v4M8 14v4"/></svg>Settings</button></div>
 </div>
 <section id="p-editor" class="on">
   <div class="row" id="tabs"></div>
@@ -130,10 +117,11 @@ button:active{transform:scale(.92)}
   <div class="row"><button onclick="pip('install')">Install</button><button onclick="pip('uninstall')">Remove</button><button onclick="pip('list')">Installed list</button></div>
 </section>
 <section id="p-settings" class="page">
-  <div class="row"><button onclick="go('editor')">←</button><b>Settings</b></div>
-  <div class="row">Font size <button onclick="zoom(-1)">A−</button><button onclick="zoom(1)">A+</button></div>
-  <div class="row"><button onclick="nextTheme()">Change editor theme</button></div>
-  <div class="row"><button onclick="wrap=!wrap; look(); remember()">Toggle line wrap</button></div>
+<div class="row"><button onclick="go('editor')">←</button><b>Settings</b></div>
+<h4>Theme</h4><div class="row"><button class="pick" data-t="midnight" onclick="setTheme('midnight')">Midnight</button><button class="pick" data-t="aurora" onclick="setTheme('aurora')">Aurora</button><button class="pick" data-t="light" onclick="setTheme('light')">Light</button></div>
+<div class="row set">Font size<span><button onclick="zoom(-1)">A−</button> <b id="fs"></b> <button onclick="zoom(1)">A+</button></span></div>
+<div class="row set">Line wrap<button onclick="wrap=!wrap; look(); remember()" id="wb"></button></div>
+<div class="row set">Run button<button onclick="runLow=!runLow; look(); remember()" id="rb"></button></div>
 </section>
 <script src="codemirror.min.js"></script>
 <script src="python.min.js"></script>
@@ -145,13 +133,13 @@ button:active{transform:scale(.92)}
 <script>
 const $ = id => document.getElementById(id);
 let cur, timer;
-const cm = CodeMirror($('ed'), {mode:'python', theme:'dracula', lineNumbers:true,
+const cm = CodeMirror($('ed'), {mode:'python', theme:'app', lineNumbers:true,
   indentUnit:4, matchBrackets:true, gutters:['bps','CodeMirror-linenumbers'], autoCloseBrackets:true,
   extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ')}});
 function save(){ clearTimeout(timer); if(cur) Py.save(cur, cm.getValue()); }
 cm.on('change', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
 const docs = {};
-let wrap = false;
+let wrap = false, runLow = false;
 const openDirs = new Set();
 function drawer(open){ $('drawer').hidden = $('shade').hidden = !open; }
 function go(name){
@@ -164,6 +152,7 @@ function go(name){
 }
 function back(){
   if(closeDialog) closeDialog(null);
+  else if(!$('add').hidden) $('add').hidden = true;
   else if(!$('menu').hidden) $('menu').hidden = true;
   else if(!$('drawer').hidden) drawer(false);
   else if(document.querySelector('.page.on')) go('editor');
@@ -173,30 +162,46 @@ function back(){
 }
 function openFind(){ $('findbar').hidden = false; $('q').focus(); }
 function drawTree(list){
-  const root = $('list'), dirs = {'':root};
-  root.replaceChildren();
-  for(const path of list){
-    const parts = path.split('/'), file = parts.pop();
-    let key = '';
-    for(const part of parts){
-      const parent = dirs[key];
-      key += part + '/';
-      if(!dirs[key]){
-        const d = document.createElement('details'), head = document.createElement('summary'), id = key;
-        head.textContent = '📁 ' + part;
-        d.append(head);
-        d.open = openDirs.has(id) || cur.startsWith(id);
-        d.ontoggle = () => d.open ? openDirs.add(id) : openDirs.delete(id);
-        parent.append(d);
-        dirs[key] = d;
-      }
-    }
+  const all = new Set(JSON.parse(Py.folders())), nodes = {};
+  for(const p of list){ const a = p.split('/'); for(let i = 1; i < a.length; i++) all.add(a.slice(0, i).join('/')); }
+  $('list').replaceChildren();
+  const parent = p => p.split('/').slice(0, -1).join('/');
+  const small = (text, run) => {
     const b = document.createElement('button');
-    b.textContent = (file.endsWith('.py') ? '🐍 ' : '📄 ') + file;
-    b.className = path === cur ? 'on' : '';
-    b.onclick = () => { openFile(path); go('editor'); };
-    dirs[key].append(b);
+    b.textContent = text;
+    b.onclick = e => { e.preventDefault(); run(); };
+    return b;
+  };
+  function node(key){
+    if(nodes[key]) return nodes[key];
+    const d = document.createElement('details'), h = document.createElement('summary'), t = document.createElement('span');
+    t.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg> ';
+    t.append(key ? key.split('/').pop() : 'workspace');
+    h.append(t, small('＋', () => newFile(key ? key + '/' : '')));
+    if(key && ![...all, ...list].some(p => p.startsWith(key + '/'))) h.append(small('×', () => removeFolder(key)));
+    d.append(h);
+    d.open = !key || openDirs.has(key) || cur.startsWith(key + '/');
+    d.ontoggle = () => d.open ? openDirs.add(key) : openDirs.delete(key);
+    (key ? node(parent(key)) : $('list')).append(d);
+    return nodes[key] = d;
   }
+  node('');
+  [...all].sort().forEach(node);
+  for(const path of list){
+    const b = small(path.split('/').pop(), () => { openFile(path); go('editor'); });
+    b.className = path === cur ? 'on' : '';
+    node(parent(path)).append(b);
+  }
+}
+async function newFolder(){
+  const n = clean(await dialog('New folder', '', 'Create'));
+  if(!n) return;
+  if(!Py.mkdir(n)) return toast('Could not create that folder');
+  openDirs.add(n); save(); show(cur);
+}
+function removeFolder(key){
+  if(!Py.rmdir(key)) return toast('Folder is not empty');
+  openDirs.delete(key); save(); show(cur);
 }
 function show(name){
   const list = JSON.parse(Py.list());
@@ -227,6 +232,12 @@ function drawTabs(){
     t.append(x);
     return t;
   }));
+  const plus = document.createElement('button');
+  plus.className = 'add';
+  plus.setAttribute('aria-label', 'Add file');
+  plus.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+  plus.onclick = () => $('add').hidden = false;
+  $('tabs').append(plus);
 }
 function closeTab(name){
   if(tabs.length < 2) return;
@@ -236,20 +247,23 @@ function closeTab(name){
   show(name === cur ? tabs[Math.max(0, i - 1)] : cur);
 }
 function remember(){
-  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap}));
+  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow}));
 }
 function look(){
-  cm.setOption('theme', themeName);
+  document.body.dataset.theme = themeName;
+  document.body.classList.toggle('runlow', runLow);
+  runLow ? $('keys').before($('go')) : $('name').after($('go'));
+  $('go').title = 'Run';
+  $('fs').textContent = size;
+  $('wb').textContent = wrap ? 'On' : 'Off';
+  $('rb').textContent = runLow ? 'Bottom' : 'Top';
+  for(const b of document.querySelectorAll('.pick')) b.classList.toggle('on', b.dataset.t === themeName);
   cm.setOption('lineWrapping', wrap);
   cm.getWrapperElement().style.fontSize = size + 'px';
   cm.refresh();
 }
 function zoom(step){ size = Math.min(26, Math.max(10, size + step)); look(); remember(); }
-function nextTheme(){
-  const all = ['dracula', 'monokai', 'eclipse'];
-  themeName = all[(all.indexOf(themeName) + 1) % all.length];
-  look(); remember();
-}
+function setTheme(t){ themeName = t; look(); remember(); }
 function search(from){ return cm.getSearchCursor($('q').value, from, {caseFold:true}); }
 function find(){
   if(!$('q').value) return;
@@ -293,9 +307,10 @@ function dialog(title, value, label){
   });
 }
 const clean = n => (n || '').replace(/\\/g, '/').replace(/^\/+/, '');
-async function newFile(){
-  let n = clean(await dialog('New file (name or folder/name.py)', '', 'Create'));
+async function newFile(folder = ''){
+  let n = clean(await dialog('New file in ' + (folder || 'workspace'), '', 'Create'));
   if(!n) return;
+  n = folder + n;
   if(!n.includes('.')) n += '.py';
   save();
   if(!JSON.parse(Py.list()).includes(n)) Py.save(n, '');
@@ -501,14 +516,18 @@ for(const k of ['Tab','Ctrl','/','=','(',')','↑',':', '⇤','_','"','#','[','�
   };
   $('keys').appendChild(b);
 }
+let lit = null;
 cm.on('cursorActivity', () => {
+  if(lit) cm.removeLineClass(lit, 'background', 'cm-line-on');
+  lit = cm.addLineClass(cm.getCursor().line, 'background', 'cm-line-on');
   const c = cm.getCursor();
   $('pos').textContent = `Ln ${c.line + 1}, Col ${c.ch + 1}`;
 });
 let saved = {};
 try { saved = JSON.parse(Py.read('.settings.json')); } catch(e) {}
 tabs = saved.tabs || [];
-themeName = saved.themeName || 'dracula';
+themeName = ['midnight','aurora','light'].includes(saved.themeName) ? saved.themeName : 'midnight';
+runLow = !!saved.runLow;
 size = saved.size || 14;
 wrap = !!saved.wrap;
 look();
