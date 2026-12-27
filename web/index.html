@@ -3,6 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="codemirror.min.css">
 <link rel="stylesheet" href="dracula.min.css">
+<link rel="stylesheet" href="monokai.min.css">
+<link rel="stylesheet" href="eclipse.min.css">
 <link rel="stylesheet" href="show-hint.min.css">
 <style>
 html,body{margin:0;height:100%;background:#282a36;color:#f8f8f2;font-family:sans-serif}
@@ -24,6 +26,10 @@ select,input{flex:1;min-width:0}
 .full #ed,.full #keys,.full #status{display:none}
 .err{color:#ff6e6e}
 .link{color:#8be9fd;text-decoration:underline}
+[hidden]{display:none!important}
+#tabs button{padding:5px 10px;font-size:13px;white-space:nowrap;background:#21222c}
+#tabs button.on{background:#6272a4}
+.full #tabs,.full #tools,.full #findbar{display:none!important}
 </style>
 <div class="row">
   <select id="files" onchange="openFile(this.value)"></select>
@@ -35,6 +41,7 @@ select,input{flex:1;min-width:0}
   <button id="go" onclick="run()" disabled>▶ Run</button>
   <button onclick="debug()">Debug</button>
   <button onclick="Py.stop()">■</button>
+  <button onclick="$('tools').hidden=!$('tools').hidden">Tools</button>
   <button onclick="$('pipbar').hidden=!$('pipbar').hidden">pip</button>
 </div>
 <div class="row" id="pipbar" hidden>
@@ -43,6 +50,17 @@ select,input{flex:1;min-width:0}
   <button onclick="pip('uninstall')">Remove</button>
   <button onclick="pip('list')">List</button>
 </div>
+<div class="row" id="tools" hidden>
+  <button onclick="$('findbar').hidden=!$('findbar').hidden">Find</button>
+  <button onclick="zoom(-1)">A−</button>
+  <button onclick="zoom(1)">A+</button>
+  <button onclick="nextTheme()">Theme</button>
+</div>
+<div id="findbar" hidden>
+  <div class="row"><input id="q" placeholder="find" autocapitalize="off"><button onclick="find()">Next</button></div>
+  <div class="row"><input id="r" placeholder="replace with" autocapitalize="off"><button onclick="replaceOne()">Replace</button><button onclick="replaceAll()">All</button></div>
+</div>
+<div class="row" id="tabs"></div>
 <div id="ed"></div>
 <div id="status"></div>
 <div class="row" id="dbg" hidden>
@@ -62,6 +80,7 @@ select,input{flex:1;min-width:0}
 <script src="matchbrackets.min.js"></script>
 <script src="closebrackets.min.js"></script>
 <script src="show-hint.min.js"></script>
+<script src="searchcursor.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let cur, timer;
@@ -70,15 +89,79 @@ const cm = CodeMirror($('ed'), {mode:'python', theme:'dracula', lineNumbers:true
   extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ')}});
 function save(){ clearTimeout(timer); if(cur) Py.save(cur, cm.getValue()); }
 cm.on('change', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
+const docs = {};
+let tabs = [], themeName = 'dracula', size = 14;
 function show(name){
-  if(cur) points[cur] = breakpoints();
   const list = JSON.parse(Py.list());
   $('files').replaceChildren(...list.map(n => new Option(n, n)));
+  mark([]);
+  if(nowLine) cm.removeLineClass(nowLine, 'background', 'now');
+  nowLine = null;
   cur = list.includes(name) ? name : list[0];
   $('files').value = cur;
-  cm.setValue(Py.read(cur));
-  cm.clearHistory();
-  (points[cur] || []).forEach(toggle);
+  if(!docs[cur]) docs[cur] = CodeMirror.Doc(Py.read(cur), 'python');
+  cm.swapDoc(docs[cur]);
+  tabs = tabs.filter(n => list.includes(n));
+  if(!tabs.includes(cur)) tabs.push(cur);
+  ver++;
+  drawTabs();
+  remember();
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(() => ask('check'), 300);
+}
+function drawTabs(){
+  $('tabs').replaceChildren(...tabs.map(n => {
+    const b = document.createElement('button');
+    b.textContent = n.split('/').pop() + (n === cur && tabs.length > 1 ? '  ×' : '');
+    b.className = n === cur ? 'on' : '';
+    b.onclick = () => n === cur ? closeTab() : openFile(n);
+    return b;
+  }));
+}
+function closeTab(){
+  if(tabs.length < 2) return;
+  save();
+  const i = tabs.indexOf(cur);
+  tabs.splice(i, 1);
+  show(tabs[Math.max(0, i - 1)]);
+}
+function remember(){
+  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size}));
+}
+function look(){
+  cm.setOption('theme', themeName);
+  cm.getWrapperElement().style.fontSize = size + 'px';
+  cm.refresh();
+}
+function zoom(step){ size = Math.min(26, Math.max(10, size + step)); look(); remember(); }
+function nextTheme(){
+  const all = ['dracula', 'monokai', 'eclipse'];
+  themeName = all[(all.indexOf(themeName) + 1) % all.length];
+  look(); remember();
+}
+function search(from){ return cm.getSearchCursor($('q').value, from, {caseFold:true}); }
+function find(){
+  if(!$('q').value) return;
+  let c = search(cm.getCursor('to'));
+  if(!c.findNext()){
+    c = search({line:0, ch:0});
+    if(!c.findNext()){ $('status').textContent = 'Not found'; return; }
+  }
+  cm.setSelection(c.from(), c.to());
+  cm.scrollIntoView(c.from(), 60);
+}
+function replaceOne(){
+  if(cm.getSelection().toLowerCase() === $('q').value.toLowerCase()) cm.replaceSelection($('r').value);
+  find();
+}
+function replaceAll(){
+  if(!$('q').value) return;
+  let count = 0;
+  cm.operation(() => {
+    const c = search({line:0, ch:0});
+    while(c.findNext()){ c.replace($('r').value); count++; }
+  });
+  $('status').textContent = `Replaced ${count}`;
 }
 function openFile(name){ save(); show(name); }
 function newFile(){
@@ -93,6 +176,7 @@ function delFile(){
   if(!confirm('Delete ' + cur + '?')) return;
   clearTimeout(timer);
   Py.del(cur);
+  delete docs[cur];
   cur = null;
   show();
 }
@@ -221,5 +305,11 @@ for(const k of ['Tab','(',')',':','=','"',"'",'[',']','{','}','_','#','.','Undo'
   b.onclick = () => k === 'Undo' ? cm.undo() : cm.replaceSelection(k === 'Tab' ? '    ' : k);
   $('keys').appendChild(b);
 }
-show('main.py');
+let saved = {};
+try { saved = JSON.parse(Py.read('.settings.json')); } catch(e) {}
+tabs = saved.tabs || [];
+themeName = saved.themeName || 'dracula';
+size = saved.size || 14;
+look();
+show(saved.cur || 'main.py');
 </script>
