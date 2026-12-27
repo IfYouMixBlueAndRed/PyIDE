@@ -393,7 +393,7 @@ public class MainActivity extends Activity {
     void unpack() {
         try {
             extract("stdlib.zip", "python/lib/python3.14", "stdlib-3.14.11");
-            extract("libs.zip", "ide", "ide-0.8");
+            extract("libs.zip", "ide", "ide-1.0");
             js("ready()");
         } catch (IOException e) {
             print("Setup failed: " + e + "\n");

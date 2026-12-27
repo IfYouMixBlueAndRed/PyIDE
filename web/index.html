@@ -7,74 +7,78 @@
 <link rel="stylesheet" href="eclipse.min.css">
 <link rel="stylesheet" href="show-hint.min.css">
 <style>
+*{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#282a36;color:#f8f8f2;font-family:sans-serif}
 body{display:flex;flex-direction:column}
-.row{display:flex;gap:4px;padding:4px;overflow-x:auto;flex-shrink:0}
-button,select,input{background:#44475a;color:#f8f8f2;border:0;border-radius:6px;padding:9px 12px;font-size:15px}
-select,input{flex:1;min-width:0}
-#ed{flex:3;min-height:0}
-.CodeMirror{height:100%;font-size:14px}
-#log{flex:2;min-height:0;overflow:auto;margin:0;padding:8px;background:#15161e;white-space:pre-wrap;word-break:break-word}
-.bad{background:#6b2737}
-#status{padding:3px 8px;font-size:13px;color:#ffb86c;flex-shrink:0}
-.CodeMirror-hints{font-size:16px;z-index:20}
-.CodeMirror-hint{padding:6px 10px}
-.now{background:#3d5a1e}
-.bps{width:16px}
-.dot{color:#ff5555;padding-left:3px}
-#vars{margin:0;padding:4px 8px;max-height:20%;overflow:auto;flex-shrink:0;font-size:13px}
-.full #ed,.full #keys,.full #status{display:none}
-.err{color:#ff6e6e}
-.link{color:#8be9fd;text-decoration:underline}
 [hidden]{display:none!important}
-#tabs button{padding:5px 10px;font-size:13px;white-space:nowrap;background:#21222c}
-#tabs button.on{background:#6272a4}
-.full #tabs,.full #tools,.full #findbar{display:none!important}
+button,input{background:#44475a;color:#f8f8f2;border:0;border-radius:8px;padding:9px 12px;font-size:15px}
+input{flex:1;min-width:0}
+header,.row,nav{display:flex;gap:6px;padding:6px;align-items:center;flex-shrink:0;overflow-x:auto}
+header{background:#21222c}
+#title{flex:1;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#go{background:#50fa7b;color:#111}
+button:disabled{opacity:.4}
+section{flex:1;min-height:0;display:none;flex-direction:column}
+section.on{display:flex}
+nav{background:#21222c;padding:4px}
+nav button{flex:1;background:none;font-size:12px;padding:6px 0;color:#9ea3c0}
+nav button.on{background:#44475a;color:#fff}
+nav button.new::after{content:' •';color:#ffb86c}
+#ed{flex:1;min-height:0}
+.CodeMirror{height:100%}
+.scroll{flex:1;overflow:auto;padding:8px}
+#list button{display:block;width:100%;text-align:left;margin-bottom:6px}
+#list button.on,#tabs button.on{background:#6272a4}
+#tabs button{padding:5px 10px;font-size:13px;white-space:nowrap}
+#log{flex:1;overflow:auto;margin:0;padding:8px;background:#15161e;white-space:pre-wrap;word-break:break-word}
+#status{padding:2px 8px;font-size:13px;color:#ffb86c}
+details,.leaf{font:13px monospace;padding:3px 0 3px 14px;word-break:break-all}
+summary{margin-left:-14px}
+h4{margin:10px 0 4px;color:#bd93f9}
+.bad{background:#6b2737}.now{background:#3d5a1e}.bps{width:16px}.dot{color:#ff5555;padding-left:3px}
+.err{color:#ff6e6e}.link{color:#8be9fd;text-decoration:underline}
+.CodeMirror-hints{font-size:16px;z-index:20}.CodeMirror-hint{padding:6px 10px}
 </style>
-<div class="row">
-  <select id="files" onchange="openFile(this.value)"></select>
-  <button onclick="newFile()">New</button>
-  <button onclick="delFile()">Delete</button>
-  <button onclick="Py.importFile()">Import</button>
-  <button onclick="save(); Py.exportFile(cur)">Export</button>
-  <button onclick="save(); Py.exportProject(cur)">Export ZIP</button>
+<header><span id="title"></span>
   <button id="go" onclick="run()" disabled>▶ Run</button>
-  <button onclick="debug()">Debug</button>
+  <button onclick="debug()">🐞</button>
   <button onclick="Py.stop()">■</button>
-  <button onclick="$('tools').hidden=!$('tools').hidden">Tools</button>
-  <button onclick="$('pipbar').hidden=!$('pipbar').hidden">pip</button>
-</div>
-<div class="row" id="pipbar" hidden>
-  <input id="pkg" placeholder="package name" autocapitalize="off">
-  <button onclick="pip('install')">Install</button>
-  <button onclick="pip('uninstall')">Remove</button>
-  <button onclick="pip('list')">List</button>
-</div>
-<div class="row" id="tools" hidden>
-  <button onclick="$('findbar').hidden=!$('findbar').hidden">Find</button>
-  <button onclick="zoom(-1)">A−</button>
-  <button onclick="zoom(1)">A+</button>
-  <button onclick="nextTheme()">Theme</button>
-</div>
-<div id="findbar" hidden>
-  <div class="row"><input id="q" placeholder="find" autocapitalize="off"><button onclick="find()">Next</button></div>
-  <div class="row"><input id="r" placeholder="replace with" autocapitalize="off"><button onclick="replaceOne()">Replace</button><button onclick="replaceAll()">All</button></div>
-</div>
-<div class="row" id="tabs"></div>
-<div id="ed"></div>
-<div id="status"></div>
-<div class="row" id="dbg" hidden>
-  <button onclick="command('step')">Step into</button>
-  <button onclick="command('next')">Step over</button>
-  <button onclick="command('out')">Step out</button>
-  <button onclick="command('go')">Continue</button>
-</div>
-<pre id="vars" hidden></pre>
-<div class="row" id="keys"></div>
-<div class="row"><button onclick="document.body.classList.toggle('full')">⛶ Console</button><button onclick="clearLog()">Clear</button></div>
-<pre id="log">Preparing Python...
+</header>
+<section id="p-files">
+  <div class="row"><button onclick="newFile()">New</button><button onclick="delFile()">Delete</button><button onclick="Py.importFile()">Import</button></div>
+  <div class="row"><button onclick="save(); Py.exportFile(cur)">Export file</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button></div>
+  <div class="scroll" id="list"></div>
+</section>
+<section id="p-editor" class="on">
+  <div class="row" id="tabs"></div>
+  <div class="row"><button onclick="$('findbar').hidden=!$('findbar').hidden">Find</button><button onclick="zoom(-1)">A−</button><button onclick="zoom(1)">A+</button><button onclick="nextTheme()">Theme</button></div>
+  <div id="findbar" hidden>
+    <div class="row"><input id="q" placeholder="find" autocapitalize="off"><button onclick="find()">Next</button></div>
+    <div class="row"><input id="r" placeholder="replace with" autocapitalize="off"><button onclick="replaceOne()">Replace</button><button onclick="replaceAll()">All</button></div>
+  </div>
+  <div id="ed"></div>
+  <div id="status"></div>
+  <div class="row" id="keys"></div>
+</section>
+<section id="p-console">
+  <div class="row"><button onclick="clearLog()">Clear</button></div>
+  <pre id="log">Preparing Python...
 </pre>
-<div class="row"><input id="inp" placeholder="input() goes here"><button onclick="send()">Send</button></div>
+  <div class="row"><input id="inp" placeholder="input() goes here" onkeydown="if(event.key==='Enter')send()"><button onclick="send()">Send</button></div>
+</section>
+<section id="p-debug">
+  <div class="row"><input id="expr" placeholder="expression (when paused)" autocapitalize="off"><button onclick="inspect()">Inspect</button></div>
+  <div class="scroll"><h4 id="where">Not paused</h4><div id="vars"></div><h4>Inspected</h4><div id="evals"></div><h4>Breakpoints</h4><div id="bplist"></div></div>
+</section>
+<section id="p-packages">
+  <div class="row"><input id="pkg" placeholder="package name" autocapitalize="off"></div>
+  <div class="row"><button onclick="pip('install')">Install</button><button onclick="pip('uninstall')">Remove</button><button onclick="pip('list')">Installed list</button></div>
+  <div class="scroll">Tap a line number in the editor to set breakpoints. pip output appears in the Console.</div>
+</section>
+<div class="row" id="dbg" hidden>
+  <button onclick="command('step')">Into</button><button onclick="command('next')">Over</button><button onclick="command('out')">Out</button><button onclick="command('go')">Continue</button>
+</div>
+<nav id="nav"></nav>
 <script src="codemirror.min.js"></script>
 <script src="python.min.js"></script>
 <script src="matchbrackets.min.js"></script>
@@ -90,15 +94,38 @@ const cm = CodeMirror($('ed'), {mode:'python', theme:'dracula', lineNumbers:true
 function save(){ clearTimeout(timer); if(cur) Py.save(cur, cm.getValue()); }
 cm.on('change', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
 const docs = {};
+const screens = {files:'📁 Files', editor:'✏️ Editor', console:'⌨️ Console', debug:'🐞 Debug', packages:'📦 Packages'};
+function go(name){
+  for(const k in screens){
+    $('p-' + k).classList.toggle('on', k === name);
+    $('n-' + k).classList.toggle('on', k === name);
+  }
+  $('n-' + name).classList.remove('new');
+  if(name === 'editor') cm.refresh();
+  if(name === 'debug') listBreakpoints();
+}
+for(const k in screens){
+  const b = document.createElement('button');
+  b.id = 'n-' + k;
+  b.textContent = screens[k];
+  b.onclick = () => go(k);
+  $('nav').appendChild(b);
+}
 let tabs = [], themeName = 'dracula', size = 14;
 function show(name){
   const list = JSON.parse(Py.list());
-  $('files').replaceChildren(...list.map(n => new Option(n, n)));
   mark([]);
   if(nowLine) cm.removeLineClass(nowLine, 'background', 'now');
   nowLine = null;
   cur = list.includes(name) ? name : list[0];
-  $('files').value = cur;
+  $('title').textContent = cur;
+  $('list').replaceChildren(...list.map(n => {
+    const b = document.createElement('button');
+    b.textContent = n;
+    b.className = n === cur ? 'on' : '';
+    b.onclick = () => { openFile(n); go('editor'); };
+    return b;
+  }));
   if(!docs[cur]) docs[cur] = CodeMirror.Doc(Py.read(cur), 'python');
   cm.swapDoc(docs[cur]);
   tabs = tabs.filter(n => list.includes(n));
@@ -180,7 +207,7 @@ function delFile(){
   cur = null;
   show();
 }
-function run(){ save(); resume(); clearLog(); Py.run(cur); }
+function run(){ if($('go').disabled) return; save(); resume(); clearLog(); go('console'); Py.run(cur); }
 const points = {};
 let paused = false, pending = '', nowLine = null;
 function toggle(n){
@@ -195,38 +222,66 @@ function toggle(n){
 }
 cm.on('gutterClick', (editor, n) => toggle(n));
 function breakpoints(){
-  const found = [];
-  for(let n = 0; n < cm.lineCount(); n++)
-    if((cm.lineInfo(n).gutterMarkers || {}).bps) found.push(n);
-  return found;
+  const all = {};
+  for(const name in docs){
+    const lines = [];
+    docs[name].eachLine(h => { if((h.gutterMarkers || {}).bps) lines.push(docs[name].getLineNumber(h) + 1); });
+    if(lines.length) all[name] = lines;
+  }
+  return all;
+}
+function listBreakpoints(){
+  const rows = Object.entries(breakpoints()).map(([f, lines]) => {
+    const d = document.createElement('div');
+    d.className = 'leaf';
+    d.textContent = f + ': line ' + lines.join(', ');
+    return d;
+  });
+  $('bplist').replaceChildren(...rows);
 }
 function debug(){
   if($('go').disabled) return;
-  save(); resume(); clearLog();
-  Py.debug(cur, breakpoints().map(n => n + 1).join(','));
+  save(); resume(); clearLog(); $('evals').replaceChildren(); go('console');
+  Py.debug(cur, JSON.stringify(breakpoints()));
 }
 function resume(){
   paused = false;
-  $('dbg').hidden = $('vars').hidden = true;
+  $('dbg').hidden = true;
   if(nowLine) cm.removeLineClass(nowLine, 'background', 'now');
   nowLine = null;
-  $('inp').placeholder = 'input() goes here';
+  $('where').textContent = 'Not paused';
+  $('vars').replaceChildren();
+}
+function tree([name, value, children]){
+  const el = document.createElement(children.length ? 'details' : 'div');
+  const head = document.createElement(children.length ? 'summary' : 'span');
+  head.textContent = name + ' = ' + value;
+  if(!children.length) el.className = 'leaf';
+  el.append(head, ...children.map(tree));
+  return el;
 }
 function pause(p){
+  if(p.result) return $('evals').prepend(tree(p.result));
   resume();
   paused = true;
   if(p.file !== cur && JSON.parse(Py.list()).includes(p.file)) openFile(p.file);
+  go('editor');
   nowLine = cm.addLineClass(p.line - 1, 'background', 'now');
-  $('dbg').hidden = $('vars').hidden = false;
-  $('vars').textContent = `Paused at line ${p.line} in ${p.func}\n` + p.vars.map(v => v[0] + ' = ' + v[1]).join('\n');
-  $('inp').placeholder = 'type an expression to inspect';
+  $('dbg').hidden = false;
+  $('where').textContent = `${p.file}, line ${p.line} in ${p.func}`;
+  $('vars').replaceChildren(...p.vars.map(tree));
+  $('n-debug').classList.add('new');
   cm.scrollIntoView({line:p.line - 1, ch:0}, 60);
+}
+function inspect(){
+  if(paused && $('expr').value) Py.command('p ' + $('expr').value);
 }
 function command(c){ resume(); Py.command(c); }
 function pip(action){
   const name = $('pkg').value.trim();
   if($('go').disabled || (action !== 'list' && !name)) return;
   clearLog();
+  go('console');
   Py.pip(action, action === 'list' ? '' : name);
 }
 function send(){
@@ -244,6 +299,7 @@ function out(s){
   if(cut >= 0) s = s.slice(0, cut);
   logText = (logText + s).slice(-20000);
   render();
+  if(!$('p-console').classList.contains('on')) $('n-console').classList.add('new');
 }
 let logText = '';
 function clearLog(){ logText = ''; render(); }
@@ -258,7 +314,7 @@ function render(){
 $('log').onclick = e => {
   const d = e.target.dataset;
   if(!d.f || !JSON.parse(Py.list()).includes(d.f)) return;
-  document.body.classList.remove('full');
+  go('editor');
   if(d.f !== cur) openFile(d.f);
   cm.setCursor(d.l - 1, 0);
   cm.focus();
@@ -312,4 +368,5 @@ themeName = saved.themeName || 'dracula';
 size = saved.size || 14;
 look();
 show(saved.cur || 'main.py');
+go('editor');
 </script>
