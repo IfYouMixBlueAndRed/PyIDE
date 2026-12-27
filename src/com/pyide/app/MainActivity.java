@@ -115,6 +115,14 @@ public class MainActivity extends Activity {
     }
 
     @JavascriptInterface
+    public boolean rename(String from, String to) {
+        File target = file(to);
+        if (target.exists()) return false;
+        target.getParentFile().mkdirs();
+        return file(from).renameTo(target);
+    }
+
+    @JavascriptInterface
     public void del(String name) {
         File f = file(name);
         f.delete();
@@ -248,6 +256,38 @@ public class MainActivity extends Activity {
             print(text + "\n");
         } catch (IOException e) {
             print("[no program is waiting for input]\n");
+        }
+    }
+
+    @JavascriptInterface
+    public void repl() {
+        cwd = projects;
+        launch(Arrays.asList("-u", "-X", "utf8", "-i"));
+    }
+
+    // Android's own shell, line by line (not a full terminal)
+    @JavascriptInterface
+    public void shell() {
+        stop();
+        try {
+            String exe = getApplicationInfo().nativeLibraryDir + "/libpyrun.so";
+            ProcessBuilder pb = python(new ArrayList<>());
+            pb.command("/system/bin/sh");
+            pb.environment().put("SSL_CERT_FILE", certificates());
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            proc = p;
+            new Thread(() -> output(p)).start();
+            String setup = "python() { '" + exe + "' \"$@\"; }\n";
+            File[] wheels = new File(getFilesDir(), "python/lib/python3.14/ensurepip/_bundled")
+                    .listFiles((d, n) -> n.startsWith("pip-") && n.endsWith(".whl"));
+            if (wheels != null && wheels.length > 0)
+                setup += "pip() { python '" + wheels[0].getPath() + "/pip' \"$@\"; }\n";
+            p.getOutputStream().write(setup.getBytes("UTF-8"));
+            p.getOutputStream().flush();
+            print("Type a command, e.g. ls or python main.py\n");
+        } catch (IOException e) {
+            print("Could not open the shell: " + e + "\n");
         }
     }
 
