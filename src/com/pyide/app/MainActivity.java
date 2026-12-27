@@ -1,0 +1,428 @@
+package com.pyide.app;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.os.Bundle;
+import android.util.Base64;
+import android.webkit.*;
+import java.io.*;
+import java.lang.Process;
+import java.security.KeyStore;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.zip.*;
+import org.json.*;
+
+public class MainActivity extends Activity {
+    WebView web;
+    File projects;
+    volatile Process proc;
+    boolean started;
+    String exporting;
+    File cwd;
+    volatile Process helper;
+    final ExecutorService helperInput = Executors.newSingleThreadExecutor();
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        projects = new File(getFilesDir(), "projects");
+        projects.mkdirs();
+        if (projects.list().length == 0) {
+            save("main.py", getPreferences(0).getString("code", "print('Hello')\n"));
+        }
+        web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(this, "Py");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (!started) new Thread(() -> unpack()).start();
+                started = true;
+            }
+        });
+        setContentView(web);
+        web.loadUrl("file:///android_asset/web/index.html");
+    }
+
+    void js(String call) {
+        runOnUiThread(() -> web.evaluateJavascript(call, null));
+    }
+
+    void print(String s) {
+        js("out(" + JSONObject.quote(s) + ")");
+    }
+
+    File file(String name) {
+        File f = new File(projects, name);
+        return inside(f, projects) ? f : new File(projects, new File(name).getName());
+    }
+
+    boolean inside(File f, File folder) {
+        try {
+            return f.getCanonicalPath().startsWith(folder.getCanonicalPath() + File.separator);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    void walk(File folder, String prefix, List<String> found) {
+        File[] items = folder.listFiles();
+        if (items == null) return;
+        for (File f : items) {
+            if (f.getName().startsWith(".") || f.getName().equals("__pycache__")) continue;
+            if (f.isDirectory()) walk(f, prefix + f.getName() + "/", found);
+            else found.add(prefix + f.getName());
+        }
+    }
+
+    @JavascriptInterface
+    public String list() {
+        List<String> names = new ArrayList<>();
+        walk(projects, "", names);
+        if (names.isEmpty()) {
+            save("main.py", "");
+            names.add("main.py");
+        }
+        Collections.sort(names);
+        return new JSONArray(names).toString();
+    }
+
+    @JavascriptInterface
+    public String read(String name) {
+        try (InputStream in = new FileInputStream(file(name))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            for (int n; (n = in.read(buf)) > 0; ) bytes.write(buf, 0, n);
+            return bytes.toString("UTF-8");
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    @JavascriptInterface
+    public void save(String name, String text) {
+        file(name).getParentFile().mkdirs();
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(file(name)), "UTF-8")) {
+            w.write(text);
+        } catch (IOException e) {
+            print("Could not save: " + e + "\n");
+        }
+    }
+
+    @JavascriptInterface
+    public void del(String name) {
+        File f = file(name);
+        f.delete();
+        for (File d = f.getParentFile(); inside(d, projects); d = d.getParentFile()) {
+            File cache = new File(d, "__pycache__");
+            File[] old = cache.listFiles();
+            if (old != null) for (File c : old) c.delete();
+            cache.delete();
+            if (!d.delete()) break;
+        }
+    }
+
+    @JavascriptInterface
+    public void run(String name) {
+        cwd = file(name).getParentFile();
+        launch(Arrays.asList("-u", "-X", "utf8", file(name).getPath()));
+    }
+
+    @JavascriptInterface
+    public void pip(String action, String packages) {
+        File[] wheels = new File(getFilesDir(), "python/lib/python3.14/ensurepip/_bundled")
+                .listFiles((d, n) -> n.startsWith("pip-") && n.endsWith(".whl"));
+        if (wheels == null || wheels.length == 0) {
+            print("pip was not found\n");
+            return;
+        }
+        List<String> args = new ArrayList<>(Arrays.asList("-u", "-X", "utf8",
+                wheels[0].getPath() + "/pip", action, "--disable-pip-version-check"));
+        if (action.equals("install")) Collections.addAll(args, "--prefer-binary", "--progress-bar", "off");
+        if (action.equals("uninstall")) args.add("-y");
+        if (!packages.isEmpty()) Collections.addAll(args, packages.split("\\s+"));
+        launch(args);
+    }
+
+    // Android's trusted certificates, in the form Python can read (for HTTPS)
+    String certificates() {
+        File pem = new File(getFilesDir(), "cacert.pem");
+        try (Writer w = new FileWriter(pem)) {
+            KeyStore store = KeyStore.getInstance("AndroidCAStore");
+            store.load(null);
+            for (String alias : Collections.list(store.aliases())) {
+                if (!alias.startsWith("system:")) continue;
+                w.write("-----BEGIN CERTIFICATE-----\n"
+                        + Base64.encodeToString(store.getCertificate(alias).getEncoded(), Base64.DEFAULT)
+                        + "-----END CERTIFICATE-----\n");
+            }
+        } catch (Exception e) {
+            print("Certificate problem: " + e + "\n");
+        }
+        return pem.getPath();
+    }
+
+    ProcessBuilder python(List<String> args) {
+        String libs = getApplicationInfo().nativeLibraryDir;
+        List<String> command = new ArrayList<>(args);
+        command.add(0, libs + "/libpyrun.so");
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.environment().put("PYTHONHOME", new File(getFilesDir(), "python").getPath());
+        pb.environment().put("LD_LIBRARY_PATH", libs);
+        pb.environment().put("HOME", getFilesDir().getPath());
+        pb.environment().put("TMPDIR", getCacheDir().getPath());
+        pb.environment().put("PYIDE_ROOT", projects.getPath());
+        pb.directory(projects);
+        return pb;
+    }
+
+    @JavascriptInterface
+    public void ask(String request) {
+        helperInput.execute(() -> {
+            try {
+                if (helper == null || !helper.isAlive()) startHelper();
+                helper.getOutputStream().write((request + "\n").getBytes("UTF-8"));
+                helper.getOutputStream().flush();
+            } catch (IOException e) {
+                helper = null;
+            }
+        });
+    }
+
+    void startHelper() throws IOException {
+        File ide = new File(getFilesDir(), "ide");
+        ProcessBuilder pb = python(Arrays.asList("-u", "-X", "utf8", new File(ide, "helper.py").getPath()));
+        pb.environment().put("PYTHONPATH", ide.getPath());
+        Process p = pb.start();
+        helper = p;
+        new Thread(() -> {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"))) {
+                for (String line; (line = r.readLine()) != null; ) js("reply(" + line + ")");
+            } catch (IOException ignored) {
+            }
+        }).start();
+    }
+
+    void launch(List<String> args) {
+        stop();
+        try {
+            ProcessBuilder pb = python(args);
+            pb.environment().put("SSL_CERT_FILE", certificates());
+            pb.redirectErrorStream(true);
+            pb.directory(cwd);
+            Process p = pb.start();
+            proc = p;
+            new Thread(() -> output(p)).start();
+        } catch (IOException e) {
+            print("Could not run: " + e + "\n");
+        }
+    }
+
+    void output(Process p) {
+        try (Reader r = new InputStreamReader(p.getInputStream(), "UTF-8")) {
+            char[] buf = new char[4096];
+            for (int n; (n = r.read(buf)) > 0; ) {
+                if (proc != p) return;
+                print(new String(buf, 0, n));
+                Thread.sleep(30);
+            }
+            int exit = p.waitFor();
+            if (proc == p) print("\n[finished, exit code " + exit + "]\n");
+        } catch (Exception e) {
+            if (proc == p) print("\n[" + e + "]\n");
+        }
+    }
+
+    @JavascriptInterface
+    public void send(String text) {
+        Process p = proc;
+        if (p == null) return;
+        try {
+            p.getOutputStream().write((text + "\n").getBytes("UTF-8"));
+            p.getOutputStream().flush();
+            print(text + "\n");
+        } catch (IOException e) {
+            print("[no program is waiting for input]\n");
+        }
+    }
+
+    @JavascriptInterface
+    public void debug(String name, String lines) {
+        cwd = file(name).getParentFile();
+        launch(Arrays.asList("-u", "-X", "utf8", new File(getFilesDir(), "ide/debug.py").getPath(),
+                file(name).getPath(), lines));
+    }
+
+    @JavascriptInterface
+    public void command(String text) {
+        Process p = proc;
+        if (p == null) return;
+        try {
+            p.getOutputStream().write((text + "\n").getBytes("UTF-8"));
+            p.getOutputStream().flush();
+        } catch (IOException e) {
+            print("[the program has ended]\n");
+        }
+    }
+
+    @JavascriptInterface
+    public void importFile() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        runOnUiThread(() -> startActivityForResult(pick, 1));
+    }
+
+    @JavascriptInterface
+    public void exportFile(String name) {
+        exporting = name;
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("application/octet-stream");
+        create.putExtra(Intent.EXTRA_TITLE, name);
+        runOnUiThread(() -> startActivityForResult(create, 2));
+    }
+
+    @JavascriptInterface
+    public void exportProject(String name) {
+        int slash = name.indexOf('/');
+        exporting = slash < 0 ? "" : name.substring(0, slash);
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("application/zip");
+        create.putExtra(Intent.EXTRA_TITLE, (slash < 0 ? "workspace" : exporting) + ".zip");
+        runOnUiThread(() -> startActivityForResult(create, 3));
+    }
+
+    String importZip(Uri uri, String zipName) throws IOException {
+        String base = zipName.substring(0, zipName.length() - 4);
+        if (base.isEmpty() || base.startsWith(".")) base = "project";
+        String folder = base;
+        for (int i = 2; new File(projects, folder).exists(); i++) folder = base + "_" + i;
+        File target = new File(projects, folder);
+        target.mkdirs();
+        try (ZipInputStream zip = new ZipInputStream(getContentResolver().openInputStream(uri))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                File f = new File(target, e.getName());
+                if (e.isDirectory() || !inside(f, target)) continue;
+                f.getParentFile().mkdirs();
+                try (OutputStream out = new FileOutputStream(f)) {
+                    copy(zip, out);
+                }
+            }
+        }
+        List<String> found = new ArrayList<>();
+        walk(target, folder + "/", found);
+        Collections.sort(found);
+        for (String f : found) if (f.endsWith("/main.py")) return f;
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (result != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        try {
+            if (request == 1) {
+                String name = "imported.py";
+                try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        int column = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (column >= 0) name = c.getString(column);
+                    }
+                }
+                name = new File(name).getName();
+                if (name.toLowerCase().endsWith(".zip")) {
+                    String first = importZip(uri, name);
+                    if (first != null) js("openFile(" + JSONObject.quote(first) + ")");
+                    return;
+                }
+                String free = name;
+                for (int i = 2; file(free).exists(); i++) free = i + "_" + name;
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(file(free))) {
+                    copy(in, out);
+                }
+                js("openFile(" + JSONObject.quote(free) + ")");
+            } else if (request == 3 && exporting != null) {
+                File folder = new File(projects, exporting);
+                List<String> found = new ArrayList<>();
+                walk(folder, "", found);
+                try (ZipOutputStream zip = new ZipOutputStream(getContentResolver().openOutputStream(uri, "wt"))) {
+                    for (String n : found) {
+                        zip.putNextEntry(new ZipEntry(n));
+                        try (InputStream in = new FileInputStream(new File(folder, n))) {
+                            copy(in, zip);
+                        }
+                        zip.closeEntry();
+                    }
+                }
+                print("Exported ZIP\n");
+            } else if (exporting != null) {
+                try (InputStream in = new FileInputStream(file(exporting));
+                     OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    copy(in, out);
+                }
+                print("Exported " + exporting + "\n");
+            }
+        } catch (Exception e) {
+            print("File problem: " + e + "\n");
+        }
+    }
+
+    void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[65536];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+    }
+
+    @JavascriptInterface
+    public void stop() {
+        Process p = proc;
+        proc = null;
+        if (p != null && p.isAlive()) {
+            p.destroy();
+            print("\n[stopped]\n");
+        }
+    }
+
+    void unpack() {
+        try {
+            extract("stdlib.zip", "python/lib/python3.14", "stdlib-3.14.11");
+            extract("libs.zip", "ide", "ide-0.8");
+            js("ready()");
+        } catch (IOException e) {
+            print("Setup failed: " + e + "\n");
+        }
+    }
+
+    void extract(String asset, String folder, String marker) throws IOException {
+        File done = new File(getFilesDir(), marker);
+        if (done.exists()) return;
+        File target = new File(getFilesDir(), folder);
+        try (ZipInputStream zip = new ZipInputStream(getAssets().open(asset))) {
+            byte[] buf = new byte[65536];
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.isDirectory()) continue;
+                File f = new File(target, e.getName());
+                f.getParentFile().mkdirs();
+                try (OutputStream o = new FileOutputStream(f)) {
+                    for (int n; (n = zip.read(buf)) > 0; ) o.write(buf, 0, n);
+                }
+            }
+        }
+        done.createNewFile();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stop();
+        if (helper != null) helper.destroy();
+        helperInput.shutdown();
+        super.onDestroy();
+    }
+}

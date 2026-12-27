@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="codemirror.min.css">
+<link rel="stylesheet" href="dracula.min.css">
+<link rel="stylesheet" href="show-hint.min.css">
+<style>
+html,body{margin:0;height:100%;background:#282a36;color:#f8f8f2;font-family:sans-serif}
+body{display:flex;flex-direction:column}
+.row{display:flex;gap:4px;padding:4px;overflow-x:auto;flex-shrink:0}
+button,select,input{background:#44475a;color:#f8f8f2;border:0;border-radius:6px;padding:9px 12px;font-size:15px}
+select,input{flex:1;min-width:0}
+#ed{flex:3;min-height:0}
+.CodeMirror{height:100%;font-size:14px}
+#log{flex:2;min-height:0;overflow:auto;margin:0;padding:8px;background:#15161e;white-space:pre-wrap;word-break:break-word}
+.bad{background:#6b2737}
+#status{padding:3px 8px;font-size:13px;color:#ffb86c;flex-shrink:0}
+.CodeMirror-hints{font-size:16px;z-index:20}
+.CodeMirror-hint{padding:6px 10px}
+.now{background:#3d5a1e}
+.bps{width:16px}
+.dot{color:#ff5555;padding-left:3px}
+#vars{margin:0;padding:4px 8px;max-height:20%;overflow:auto;flex-shrink:0;font-size:13px}
+.full #ed,.full #keys,.full #status{display:none}
+.err{color:#ff6e6e}
+.link{color:#8be9fd;text-decoration:underline}
+</style>
+<div class="row">
+  <select id="files" onchange="openFile(this.value)"></select>
+  <button onclick="newFile()">New</button>
+  <button onclick="delFile()">Delete</button>
+  <button onclick="Py.importFile()">Import</button>
+  <button onclick="save(); Py.exportFile(cur)">Export</button>
+  <button onclick="save(); Py.exportProject(cur)">Export ZIP</button>
+  <button id="go" onclick="run()" disabled>▶ Run</button>
+  <button onclick="debug()">Debug</button>
+  <button onclick="Py.stop()">■</button>
+  <button onclick="$('pipbar').hidden=!$('pipbar').hidden">pip</button>
+</div>
+<div class="row" id="pipbar" hidden>
+  <input id="pkg" placeholder="package name" autocapitalize="off">
+  <button onclick="pip('install')">Install</button>
+  <button onclick="pip('uninstall')">Remove</button>
+  <button onclick="pip('list')">List</button>
+</div>
+<div id="ed"></div>
+<div id="status"></div>
+<div class="row" id="dbg" hidden>
+  <button onclick="command('step')">Step into</button>
+  <button onclick="command('next')">Step over</button>
+  <button onclick="command('out')">Step out</button>
+  <button onclick="command('go')">Continue</button>
+</div>
+<pre id="vars" hidden></pre>
+<div class="row" id="keys"></div>
+<div class="row"><button onclick="document.body.classList.toggle('full')">⛶ Console</button><button onclick="clearLog()">Clear</button></div>
+<pre id="log">Preparing Python...
+</pre>
+<div class="row"><input id="inp" placeholder="input() goes here"><button onclick="send()">Send</button></div>
+<script src="codemirror.min.js"></script>
+<script src="python.min.js"></script>
+<script src="matchbrackets.min.js"></script>
+<script src="closebrackets.min.js"></script>
+<script src="show-hint.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let cur, timer;
+const cm = CodeMirror($('ed'), {mode:'python', theme:'dracula', lineNumbers:true,
+  indentUnit:4, matchBrackets:true, gutters:['bps','CodeMirror-linenumbers'], autoCloseBrackets:true,
+  extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ')}});
+function save(){ clearTimeout(timer); if(cur) Py.save(cur, cm.getValue()); }
+cm.on('change', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
+function show(name){
+  if(cur) points[cur] = breakpoints();
+  const list = JSON.parse(Py.list());
+  $('files').replaceChildren(...list.map(n => new Option(n, n)));
+  cur = list.includes(name) ? name : list[0];
+  $('files').value = cur;
+  cm.setValue(Py.read(cur));
+  cm.clearHistory();
+  (points[cur] || []).forEach(toggle);
+}
+function openFile(name){ save(); show(name); }
+function newFile(){
+  let n = (prompt('File name, or folder/file.py') || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if(!n) return;
+  if(!n.includes('.')) n += '.py';
+  save();
+  if(!JSON.parse(Py.list()).includes(n)) Py.save(n, '');
+  show(n);
+}
+function delFile(){
+  if(!confirm('Delete ' + cur + '?')) return;
+  clearTimeout(timer);
+  Py.del(cur);
+  cur = null;
+  show();
+}
+function run(){ save(); resume(); clearLog(); Py.run(cur); }
+const points = {};
+let paused = false, pending = '', nowLine = null;
+function toggle(n){
+  let dot = null;
+  if(!cm.lineInfo(n)) return;
+  if(!(cm.lineInfo(n).gutterMarkers || {}).bps){
+    dot = document.createElement('div');
+    dot.className = 'dot';
+    dot.textContent = '●';
+  }
+  cm.setGutterMarker(n, 'bps', dot);
+}
+cm.on('gutterClick', (editor, n) => toggle(n));
+function breakpoints(){
+  const found = [];
+  for(let n = 0; n < cm.lineCount(); n++)
+    if((cm.lineInfo(n).gutterMarkers || {}).bps) found.push(n);
+  return found;
+}
+function debug(){
+  if($('go').disabled) return;
+  save(); resume(); clearLog();
+  Py.debug(cur, breakpoints().map(n => n + 1).join(','));
+}
+function resume(){
+  paused = false;
+  $('dbg').hidden = $('vars').hidden = true;
+  if(nowLine) cm.removeLineClass(nowLine, 'background', 'now');
+  nowLine = null;
+  $('inp').placeholder = 'input() goes here';
+}
+function pause(p){
+  resume();
+  paused = true;
+  if(p.file !== cur && JSON.parse(Py.list()).includes(p.file)) openFile(p.file);
+  nowLine = cm.addLineClass(p.line - 1, 'background', 'now');
+  $('dbg').hidden = $('vars').hidden = false;
+  $('vars').textContent = `Paused at line ${p.line} in ${p.func}\n` + p.vars.map(v => v[0] + ' = ' + v[1]).join('\n');
+  $('inp').placeholder = 'type an expression to inspect';
+  cm.scrollIntoView({line:p.line - 1, ch:0}, 60);
+}
+function command(c){ resume(); Py.command(c); }
+function pip(action){
+  const name = $('pkg').value.trim();
+  if($('go').disabled || (action !== 'list' && !name)) return;
+  clearLog();
+  Py.pip(action, action === 'list' ? '' : name);
+}
+function send(){
+  const text = $('inp').value;
+  $('inp').value = '';
+  if(!paused) return Py.send(text);
+  out('>>> ' + text + '\n');
+  Py.command('p ' + text);
+}
+function out(s){
+  if(/\n\[(finished|stopped)/.test(s)) resume();
+  s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { pause(JSON.parse(json)); return ''; });
+  const cut = s.indexOf('\x1e');
+  pending = cut < 0 ? '' : s.slice(cut);
+  if(cut >= 0) s = s.slice(0, cut);
+  logText = (logText + s).slice(-20000);
+  render();
+}
+let logText = '';
+function clearLog(){ logText = ''; render(); }
+function render(){
+  const safe = logText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  $('log').innerHTML = safe
+    .replace(/^([\w.]*(Error|Exception|Interrupt|Warning)\b.*)$/gm, '<span class="err">$1</span>')
+    .replace(/File "[^"\n]*\/files\/projects\/([^"\n]+)", line (\d+)/g,
+      (m, f, n) => `<span class="link" data-f="${f.replace(/"/g, '&quot;')}" data-l="${n}">File "${f}", line ${n}</span>`);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+$('log').onclick = e => {
+  const d = e.target.dataset;
+  if(!d.f || !JSON.parse(Py.list()).includes(d.f)) return;
+  document.body.classList.remove('full');
+  if(d.f !== cur) openFile(d.f);
+  cm.setCursor(d.l - 1, 0);
+  cm.focus();
+};
+function ready(){ $('go').disabled = false; out('Ready.\n'); ask('check'); }
+let ver = 0, hintTimer, checkTimer, marked = [];
+function ask(type){
+  if($('go').disabled || !cur || !cur.endsWith('.py')) return;
+  const c = cm.getCursor();
+  Py.ask(JSON.stringify({type, id:ver, path:cur, code:cm.getValue(), line:c.line+1, col:c.ch}));
+}
+function mark(problems){
+  marked.forEach(h => cm.removeLineClass(h, 'background', 'bad'));
+  marked = problems.map(p => cm.addLineClass(p.line-1, 'background', 'bad'));
+  const p = problems[0];
+  $('status').textContent = p ? `Line ${p.line}: ${p.text}` + (problems.length > 1 ? ` (+${problems.length-1} more)` : '') : '';
+  $('status').onclick = () => p && cm.setCursor(p.line-1, 0);
+}
+function reply(r){
+  if(r.type === 'error'){ $('status').textContent = 'Helper: ' + r.text; return; }
+  if(r.id !== ver || r.path !== cur) return;
+  if(r.type === 'check') return mark(r.problems);
+  const c = cm.getCursor();
+  if(!r.items.length || c.line !== r.line-1 || c.ch !== r.col) return;
+  cm.showHint({completeSingle:false, hint:() => ({list:r.items, from:{line:c.line, ch:c.ch-r.prefix}, to:c})});
+}
+cm.on('change', (editor, change) => {
+  ver++;
+  clearTimeout(hintTimer);
+  clearTimeout(checkTimer);
+  if(change.origin === 'setValue') mark([]);
+  checkTimer = setTimeout(() => ask('check'), 800);
+  if(change.origin === '+input' || change.origin === '*compose'){
+    hintTimer = setTimeout(() => {
+      const c = cm.getCursor();
+      if(/[A-Za-z_.]\w*$/.test(cm.getLine(c.line).slice(0, c.ch))) ask('complete');
+    }, 300);
+  }
+});
+for(const k of ['Tab','(',')',':','=','"',"'",'[',']','{','}','_','#','.','Undo']){
+  const b = document.createElement('button');
+  b.textContent = k;
+  b.onpointerdown = e => e.preventDefault();
+  b.onclick = () => k === 'Undo' ? cm.undo() : cm.replaceSelection(k === 'Tab' ? '    ' : k);
+  $('keys').appendChild(b);
+}
+show('main.py');
+</script>
