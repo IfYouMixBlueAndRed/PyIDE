@@ -419,6 +419,13 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("back()", handled -> {
+            if (!"true".equals(handled)) finish();
+        });
+    }
+
+    @Override
     protected void onDestroy() {
         stop();
         if (helper != null) helper.destroy();

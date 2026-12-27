@@ -10,8 +10,8 @@ PASS="$HOME/.pyide-keypass"
 PYV=3.14.11
 PKG="python-$PYV-aarch64-linux-android.tar.gz"
 SHA=7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
-VERSION=1.0
-CODE=10
+VERSION=1.1
+CODE=11
 
 pkg install -y openjdk-21 aapt aapt2 d8 apksigner clang zip unzip wget python python-pip
 [ -d "$HOME/storage" ] || { echo "Run termux-setup-storage first"; exit 1; }
@@ -64,7 +64,7 @@ echo "Editor"
 cp "$HERE/web/index.html" "$ASSETS/web/"
 CDN=https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16
 for f in codemirror.min.js codemirror.min.css mode/python/python.min.js theme/dracula.min.css \
-    theme/monokai.min.css theme/eclipse.min.css addon/search/searchcursor.min.js \
+    theme/monokai.min.css theme/eclipse.min.css addon/search/searchcursor.min.js addon/comment/comment.min.js \
     addon/edit/matchbrackets.min.js addon/edit/closebrackets.min.js \
     addon/hint/show-hint.min.js addon/hint/show-hint.min.css; do
   wget -q -O "$ASSETS/web/$(basename "$f")" "$CDN/$f"
