@@ -1,6 +1,6 @@
 # MPyIDE
 
-A Python IDE for Android, built entirely on your phone with Termux.
+A Python IDE for Android, built entirely for your phone.
 
 ## Features
 
