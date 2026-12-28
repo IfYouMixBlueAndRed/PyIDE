@@ -38,8 +38,10 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 #keys{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;padding:6px 4px;background:var(--panel);flex-shrink:0}
 #keys button{padding:0;font:14px monospace;border-radius:8px}#keys button.held{background:var(--accent);color:var(--on)}
 .page{position:fixed;inset:0;background:var(--bg);z-index:5}.page.on{animation:up .25s}
-#p-console{top:42%;background:var(--panel);border-radius:20px 20px 0 0;box-shadow:0 -8px 30px #0006}#p-console.tall{top:0;border-radius:0}
-@media(max-height:500px){#p-console{top:0}}
+#inp{position:fixed;left:0;bottom:0;width:1px;height:1px;min-height:0;padding:0;opacity:0}
+#inp:focus~#log #typed::after{content:'▌';color:var(--accent)}
+#xt{flex:1;min-height:0;padding:4px 6px;overflow:hidden}
+#tkeys{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;padding:6px 4px;background:var(--panel)}#tkeys button{padding:0;font:13px monospace}#tkeys .held{background:var(--accent);color:var(--on)}
 .scroll{flex:1;overflow:auto;padding:8px}
 #log{flex:1;overflow:auto;margin:0 8px;padding:10px;border-radius:12px;background:var(--bg);white-space:pre-wrap;word-break:break-word;font:13px/1.6 'JetBrains Mono',monospace}
 #shade,#dlg,#menu{position:fixed;inset:0;background:#0007;animation:fade .2s}#shade{z-index:6}
@@ -103,10 +105,14 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
   <div class="row" id="keys"></div>
 </section>
 <section id="p-console" class="page">
-  <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="$('p-console').classList.toggle('tall')">⤢</button><button onclick="run(lastRun || cur)">↻ Rerun</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
-  <pre id="log">Preparing Python...
-</pre>
-  <div class="row"><input id="inp" placeholder="input() goes here" onkeydown="if(event.key==='Enter')send()"><button onclick="send()">Send</button></div>
+  <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="run(lastRun || cur)">↻ Rerun</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
+  <input id="inp" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" oninput="$('typed').textContent=this.value" onkeydown="if(event.key==='Enter')send()">
+  <pre id="log" onclick="if(!event.target.closest('a,.link'))$('inp').focus({preventScroll:true})">Preparing Python...
+<span id="typed"></span></pre>
+</section>
+<section id="p-term" class="page">
+<div class="row"><button onclick="go('editor')">←</button><b style="flex:1">Terminal</b><button onclick="Py.stop()">■</button><button onclick="term()">↻</button></div>
+<div id="xt"></div><div id="tkeys"></div>
 </section>
 <section id="p-debug" class="page">
   <div class="row"><button onclick="go('editor')">←</button><b style="flex:1">Debugger</b><button onclick="Py.stop()">■</button></div>
@@ -129,6 +135,8 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div class="row set">Line wrap<button onclick="wrap=!wrap; look(); remember()" id="wb"></button></div>
 <div class="row set">Run button<button onclick="runLow=!runLow; look(); remember()" id="rb"></button></div>
 </section>
+<link rel="stylesheet" href="xterm.css">
+<script src="xterm.js"></script>
 <script src="codemirror.min.js"></script>
 <script src="python.min.js"></script>
 <script src="matchbrackets.min.js"></script>
@@ -338,9 +346,48 @@ async function gotoLine(){
 }
 function session(title, start){
   if($('go').disabled) return;
-  save(); resume(); clearLog(); $('ctitle').textContent = title; go('console'); start();
+  mode = 'out'; save(); resume(); clearLog(); $('ctitle').textContent = title; go('console'); start();
 }
-function term(){ session('Terminal', () => Py.shell()); }
+let mode = 'out', shellOn = false, xt = null, tctrl = false;
+const cells = () => {
+  const c = xt._core._renderService.dimensions.css.cell;
+  return [Math.max(20, Math.floor(($('xt').clientWidth - 14) / (c.width || 8))), Math.max(5, Math.floor(($('xt').clientHeight - 8) / (c.height || 17)))];
+};
+function fit(){
+  if(!xt || !$('p-term').classList.contains('on')) return;
+  const [c, r] = cells();
+  xt.resize(c, r);
+  if(shellOn) Py.type('\0' + c + ' ' + r);
+}
+window.addEventListener('resize', () => setTimeout(fit, 100));
+function held(on){ tctrl = on; $('tctrl').classList.toggle('held', on); }
+function keys(data){
+  if(tctrl && data.length === 1){ data = String.fromCharCode(data.charCodeAt(0) & 31); held(false); }
+  Py.type(data);
+}
+function term(){
+  if($('go').disabled) return;
+  go('term');
+  if(!xt){
+    xt = new Terminal({fontSize:13, cursorBlink:true});
+    xt.open($('xt'));
+    xt.onData(keys);
+    for(const [label, data] of [['Esc','\x1b'],['Tab','\t'],['Ctrl',null],['/','/'],['-','-'],['↑','\x1b[A'],['|','|'],['~','~'],
+        ['^C','\x03'],['$','$'],['"','"'],['*','*'],['>','>'],['←','\x1b[D'],['↓','\x1b[B'],['→','\x1b[C']]){
+      const b = document.createElement('button');
+      b.textContent = label;
+      if(!data) b.id = 'tctrl';
+      b.onpointerdown = e => e.preventDefault();
+      b.onclick = () => data ? keys(data) : held(!tctrl);
+      $('tkeys').append(b);
+    }
+  }
+  const css = getComputedStyle(document.body), v = n => css.getPropertyValue(n).trim();
+  xt.options.theme = {background:v('--bg'), foreground:v('--text'), cursor:v('--accent')};
+  if(!shellOn){ xt.reset(); mode = 'term'; const [c, r] = cells(); xt.resize(c, r); Py.term(c, r); }
+  else fit();
+  xt.focus();
+}
 function repl(){ session('Interpreter', () => Py.repl()); }
 async function delFile(){
   const old = cur;
@@ -354,6 +401,7 @@ async function delFile(){
 let busy = false, lastRun = null;
 function running(on){
   busy = on;
+  shellOn = on && mode === 'term';
   $('go').innerHTML = '<svg viewBox="0 0 24 24"><path d="' + (on ? 'M6 6h12v12H6z' : 'M7 4l13 8-13 8z') + '"/></svg>';
   $('go').title = on ? 'Stop' : 'Run';
 }
@@ -361,6 +409,7 @@ function run(file = cur){
   if($('go').disabled) return;
   if(!JSON.parse(Py.list()).includes(file)) file = cur;
   lastRun = file;
+  mode = 'out';
   save(); resume(); clearLog(); $('ctitle').textContent = 'Output'; go('console'); Py.run(file);
 }
 function reload(name){
@@ -417,7 +466,7 @@ function listBreakpoints(){
 }
 function debug(){
   if($('go').disabled) return;
-  save(); resume(); clearLog(); $('evals').replaceChildren(); go('console');
+  mode = 'out'; save(); resume(); clearLog(); $('evals').replaceChildren(); go('console');
   Py.debug(cur, JSON.stringify(breakpoints()));
 }
 function resume(){
@@ -463,11 +512,13 @@ function pip(action){
 function send(){
   const text = $('inp').value;
   $('inp').value = '';
+  $('typed').textContent = '';
   if(!paused) return Py.send(text);
   out('>>> ' + text + '\n');
   Py.command('p ' + text);
 }
 function out(s){
+  if(mode === 'term') return xt.write(s);
   if(/\n\[(finished|stopped)/.test(s)) resume();
   s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { pause(JSON.parse(json)); return ''; });
   const cut = s.indexOf('\x1e');
@@ -478,6 +529,7 @@ function out(s){
   if(!$('p-console').classList.contains('on')) $('n-console').classList.add('new');
 }
 let logText = '';
+new MutationObserver(() => { if($('log').lastChild !== $('typed')) $('log').append($('typed')); }).observe($('log'), {childList:true});
 function clearLog(){ logText = ''; render(); }
 function render(){
   const safe = logText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

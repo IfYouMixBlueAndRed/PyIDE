@@ -10,8 +10,8 @@ PASS="$HOME/.pyide-keypass"
 PYV=3.14.11
 PKG="python-$PYV-aarch64-linux-android.tar.gz"
 SHA=7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
-VERSION=1.4
-CODE=14
+VERSION=1.5
+CODE=15
 
 pkg install -y openjdk-21 aapt aapt2 d8 apksigner clang zip unzip wget python python-pip
 [ -d "$HOME/storage" ] || { echo "Run termux-setup-storage first"; exit 1; }
@@ -76,6 +76,9 @@ aapt2 link -o "$OUT/unsigned.apk" -I "$JAR" --manifest "$HERE/AndroidManifest.xm
   --min-sdk-version 26 --target-sdk-version 34 --version-code $CODE --version-name $VERSION
 javac -Xlint:-options --release 8 -classpath "$JAR" -d "$OUT/classes" "$HERE"/src/com/pyide/app/*.java
 d8 --min-api 26 --lib "$JAR" --output "$OUT/apk" $(find "$OUT/classes" -name '*.class')
+XT=https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0
+wget -q -O "$ASSETS/web/xterm.js" "$XT/lib/xterm.js"
+wget -q -O "$ASSETS/web/xterm.css" "$XT/css/xterm.css"
 (cd "$OUT/apk" && zip -qr "$OUT/unsigned.apk" classes.dex lib assets)
 zipalign -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 APK="$HOME/storage/downloads/PyIDE-$VERSION.apk"

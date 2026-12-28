@@ -338,30 +338,61 @@ public class MainActivity extends Activity {
         launch(Arrays.asList("-u", "-X", "utf8", "-i"));
     }
 
-    // Android's own shell, line by line (not a full terminal)
+    static final String PTY = "import os,pty,select,fcntl,termios,struct,sys\n"
+            + "def size(c,r): fcntl.ioctl(fd,termios.TIOCSWINSZ,struct.pack('4H',r,c,0,0))\n"
+            + "pid,fd=pty.fork()\n"
+            + "if pid==0: os.execv(sys.argv[3],['sh','-i'])\n"
+            + "size(int(sys.argv[1]),int(sys.argv[2]))\n"
+            + "try:\n"
+            + "    while True:\n"
+            + "        for r in select.select([fd,0],[],[])[0]:\n"
+            + "            data=os.read(r,4096)\n"
+            + "            if not data: raise OSError\n"
+            + "            if r==0 and data[:1]==b'\\0': size(*map(int,data[1:].split()))\n"
+            + "            else: os.write(fd if r==0 else 1,data)\n"
+            + "except OSError: pass\n";
+
+    // A real shell on a pseudo-terminal, bridged by Python's pty module
     @JavascriptInterface
-    public void shell() {
+    public void term(int cols, int rows) {
         stop();
         try {
             String exe = getApplicationInfo().nativeLibraryDir + "/libpyrun.so";
-            ProcessBuilder pb = python(new ArrayList<>());
-            pb.command("/system/bin/sh");
+            StringBuilder rc = new StringBuilder("PS1='$ '\npython() { '" + exe + "' \"$@\"; }\n");
+            File[] wheels = new File(getFilesDir(), "python/lib/python3.14/ensurepip/_bundled")
+                    .listFiles((d, n) -> n.startsWith("pip-") && n.endsWith(".whl"));
+            if (wheels != null && wheels.length > 0)
+                rc.append("pip() { python '" + wheels[0].getPath() + "/pip' \"$@\"; }\n");
+            File profile = new File(getFilesDir(), "shrc");
+            try (OutputStream out = new FileOutputStream(profile)) {
+                out.write(rc.toString().getBytes("UTF-8"));
+            }
+            ProcessBuilder pb = python(Arrays.asList("-u", "-c", PTY,
+                    String.valueOf(cols), String.valueOf(rows), "/system/bin/sh"));
             pb.environment().put("SSL_CERT_FILE", certificates());
+            pb.environment().put("TERM", "xterm-256color");
+            pb.environment().put("ENV", profile.getPath());
+            pb.environment().put("HOME", projects.getPath());
+            pb.directory(projects);
             pb.redirectErrorStream(true);
             Process p = pb.start();
             proc = p;
             js("running(true)");
             new Thread(() -> output(p)).start();
-            String setup = "python() { '" + exe + "' \"$@\"; }\n";
-            File[] wheels = new File(getFilesDir(), "python/lib/python3.14/ensurepip/_bundled")
-                    .listFiles((d, n) -> n.startsWith("pip-") && n.endsWith(".whl"));
-            if (wheels != null && wheels.length > 0)
-                setup += "pip() { python '" + wheels[0].getPath() + "/pip' \"$@\"; }\n";
-            p.getOutputStream().write(setup.getBytes("UTF-8"));
-            p.getOutputStream().flush();
-            print("Type a command, e.g. ls or python main.py\n");
         } catch (IOException e) {
-            print("Could not open the shell: " + e + "\n");
+            print("Could not open the terminal: " + e + "\r\n");
+        }
+    }
+
+    // Raw keystrokes for the terminal
+    @JavascriptInterface
+    public void type(String data) {
+        Process p = proc;
+        if (p == null) return;
+        try {
+            p.getOutputStream().write(data.getBytes("UTF-8"));
+            p.getOutputStream().flush();
+        } catch (IOException ignored) {
         }
     }
 
