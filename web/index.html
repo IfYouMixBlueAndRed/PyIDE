@@ -23,7 +23,8 @@ header,.row{display:flex;gap:8px;padding:8px;align-items:center;flex-shrink:0;ov
 header button{background:none;padding:0;width:44px;font-size:20px}
 #name{flex:1;min-width:0}#title{font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pos{font-size:11px;color:var(--mute)}
 header #go,#go,#dk{background:var(--accent);color:var(--on)}#go svg{fill:currentColor}
-.runlow #p-editor #go{margin:6px 8px}
+#acts{display:flex;gap:8px;flex-shrink:0}.runlow #p-editor #acts{margin:6px 8px}
+.runlow #p-editor #sv{width:56px}.runlow #p-editor #go{flex:1}
 section{flex:1;min-height:0;display:none;flex-direction:column}section.on{display:flex}
 #tabs{padding:0 8px;gap:2px;background:var(--panel)}
 .tab{display:flex;gap:10px;padding:11px 12px;font-size:13px;white-space:nowrap;color:var(--mute);border-bottom:2px solid transparent}.tab.on{color:var(--text);border-color:var(--accent)}
@@ -75,7 +76,8 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
-  <button id="go" onclick="busy ? Py.stop() : run()" disabled><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
+  <div id="acts"><button id="sv" title="Save" aria-label="Save" onclick="saveFile()"><svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v13H3V5a2 2 0 012-2zM7 3v6h8V3M7 21v-7h10v7"/></svg></button>
+  <button id="go" onclick="busy ? Py.stop() : run()" disabled><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button></div>
   <button onclick="$('menu').hidden=!$('menu').hidden">⋮</button>
 </header>
 <div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
@@ -182,6 +184,11 @@ const cm = CodeMirror($('ed'), {mode:'python', theme:'app', lineNumbers:true,
   indentUnit:4, matchBrackets:true, gutters:['bps','CodeMirror-linenumbers'], autoCloseBrackets:true,
   extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ')}});
 function save(){ clearTimeout(timer); if(cur) Py.save(cur, cm.getValue()); }
+function saveFile(){
+  if(!cur) return;
+  clearTimeout(timer);
+  toast(Py.saveNow(cur, cm.getValue()) ? 'Saved' : 'Could not save');
+}
 cm.on('change', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
 const docs = {};
 let wrap = false, runLow = false, places = {}, termSize = 13;
@@ -313,7 +320,7 @@ function remember(){
 function look(){
   document.body.dataset.theme = themeName;
   document.body.classList.toggle('runlow', runLow);
-  runLow ? $('keys').before($('go')) : $('name').after($('go'));
+  runLow ? $('keys').before($('acts')) : $('name').after($('acts'));
   $('go').title = 'Run';
   $('fs').textContent = size;
   $('wb').textContent = wrap ? 'On' : 'Off';

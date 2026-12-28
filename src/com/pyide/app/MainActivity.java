@@ -230,13 +230,40 @@ public class MainActivity extends Activity {
     }
 
     @JavascriptInterface
-    public void save(String name, String text) {
+    public boolean save(String name, String text) {
         if (!same(file(name), text)) writeBack(name, text);
-        file(name).getParentFile().mkdirs();
-        try (Writer w = new OutputStreamWriter(new FileOutputStream(file(name)), "UTF-8")) {
-            w.write(text);
+        return store(file(name), text);
+    }
+
+    // The Save button: also retries the linked phone file
+    @JavascriptInterface
+    public boolean saveNow(String name, String text) {
+        boolean phone = writeBack(name, text);
+        return store(file(name), text) && phone;
+    }
+
+    // Writes a temporary file first, then swaps it in, so a kill cannot leave half a file
+    boolean store(File f, String text) {
+        File temp = null;
+        try {
+            File target = f.getCanonicalFile();
+            target.getParentFile().mkdirs();
+            temp = File.createTempFile(".save", ".tmp", target.getParentFile());
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                out.write(text.getBytes("UTF-8"));
+                out.getFD().sync();
+            }
+            if (target.exists())
+                java.nio.file.Files.setPosixFilePermissions(temp.toPath(),
+                        java.nio.file.Files.getPosixFilePermissions(target.toPath()));
+            java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            return true;
         } catch (IOException e) {
+            if (temp != null) temp.delete();
             print("Could not save: " + e + "\n");
+            return false;
         }
     }
 
@@ -283,6 +310,8 @@ public class MainActivity extends Activity {
         File[] old = cache.listFiles();
         if (old != null) for (File c : old) c.delete();
         cache.delete();
+        File[] temps = dir.listFiles((d, n) -> n.startsWith(".save") && n.endsWith(".tmp"));
+        if (temps != null) for (File t : temps) t.delete();
         return inside(dir, projects) && dir.delete();
     }
 
@@ -385,13 +414,15 @@ public class MainActivity extends Activity {
     }
 
     // Writes a changed file back to the phone file it was opened from
-    void writeBack(String name, String text) {
+    boolean writeBack(String name, String text) {
         String link = links().getString(name, null);
-        if (link == null) return;
+        if (link == null) return true;
         try (OutputStream out = getContentResolver().openOutputStream(Uri.parse(link), "wt")) {
             out.write(text.getBytes("UTF-8"));
+            return true;
         } catch (Exception e) {
             js("toast('Could not save to the phone file')");
+            return false;
         }
     }
 
@@ -697,9 +728,11 @@ public class MainActivity extends Activity {
     void unpack() {
         try {
             extract("stdlib.zip", "python/lib/python3.14", "stdlib-3.14.11");
-            extract("libs.zip", "ide", "ide-1.0");
+            // A new marker after every install, so updated helper files are unpacked
+            long installed = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            extract("libs.zip", "ide", "ide-" + installed);
             js("ready()");
-        } catch (IOException e) {
+        } catch (IOException | android.content.pm.PackageManager.NameNotFoundException e) {
             print("Setup failed: " + e + "\n");
         }
     }
@@ -725,7 +758,8 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         web.evaluateJavascript("back()", handled -> {
-            if (!"true".equals(handled)) finish();
+            // Leave running code and terminals alive
+            if (!"true".equals(handled)) moveTaskToBack(true);
         });
     }
 
