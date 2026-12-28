@@ -20,6 +20,38 @@ public class MainActivity extends Activity {
     WebView web;
     File projects;
     volatile Process proc;
+    // Terminals run beside the file runner, one process each
+    final java.util.Map<Integer, Process> terms = new java.util.concurrent.ConcurrentHashMap<>();
+
+    void stream(int id, Process p) {
+        try (Reader r = new InputStreamReader(p.getInputStream(), "UTF-8")) {
+            char[] buf = new char[4096];
+            for (int n; (n = r.read(buf)) > 0; ) {
+                js("termData(" + id + "," + JSONObject.quote(new String(buf, 0, n)) + ")");
+                Thread.sleep(16);
+            }
+        } catch (Exception ignored) {
+        }
+        if (terms.remove(id, p)) js("termExit(" + id + ")");
+    }
+
+    @JavascriptInterface
+    public void closeTerm(int id) {
+        Process p = terms.remove(id);
+        if (p != null) p.destroy();
+    }
+
+    @JavascriptInterface
+    public void runArgs(String name, String json) {
+        cwd = file(name).getParentFile();
+        List<String> args = new ArrayList<>(Arrays.asList("-u", "-X", "utf8", file(name).getPath()));
+        try {
+            JSONArray extra = new JSONArray(json);
+            for (int i = 0; i < extra.length(); i++) args.add(extra.getString(i));
+        } catch (org.json.JSONException ignored) {
+        }
+        launch(args);
+    }
     boolean started;
     String exporting;
     File cwd;
@@ -426,8 +458,7 @@ public class MainActivity extends Activity {
 
     // A real shell on a pseudo-terminal, bridged by Python's pty module
     @JavascriptInterface
-    public void term(int cols, int rows) {
-        stop();
+    public void term(int id, int cols, int rows) {
         try {
             String exe = getApplicationInfo().nativeLibraryDir + "/libpyrun.so";
             StringBuilder rc = new StringBuilder("PS1='$ '\npython() { '" + exe + "' \"$@\"; }\n");
@@ -448,18 +479,17 @@ public class MainActivity extends Activity {
             pb.directory(projects);
             pb.redirectErrorStream(true);
             Process p = pb.start();
-            proc = p;
-            js("running(true)");
-            new Thread(() -> output(p)).start();
+            terms.put(id, p);
+            new Thread(() -> stream(id, p)).start();
         } catch (IOException e) {
-            print("Could not open the terminal: " + e + "\r\n");
+            js("toast('Could not open the terminal')");
         }
     }
 
     // Raw keystrokes for the terminal
     @JavascriptInterface
-    public void type(String data) {
-        Process p = proc;
+    public void type(int id, String data) {
+        Process p = terms.get(id);
         if (p == null) return;
         try {
             p.getOutputStream().write(data.getBytes("UTF-8"));
@@ -677,6 +707,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        for (Process p : terms.values()) p.destroy();
         stop();
         if (helper != null) helper.destroy();
         helperInput.shutdown();

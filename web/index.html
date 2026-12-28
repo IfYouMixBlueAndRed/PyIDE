@@ -70,6 +70,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 #list summary button{width:40px;text-align:center;padding:0}#list summary svg{width:18px;height:18px;color:var(--accent)}
 #hits button{display:block;width:100%;text-align:left;margin-bottom:6px;font:13px monospace;word-break:break-all}
 .over{position:fixed;inset:0;background:#0007;z-index:9;display:flex;align-items:flex-end}.pkg{display:flex;justify-content:space-between;align-items:center;padding:4px 6px}
+#xt>div{height:100%}#ttabs{padding:0 8px 6px}.sheet{max-height:85vh;overflow:auto}
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
@@ -79,6 +80,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
 <h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="format()">Format</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
 <div class="grid"><button onclick="go('search'); $('pq').focus()">Search project</button></div>
+<h4>Project</h4><div class="grid"><button onclick="runOptions()">Run options</button><button onclick="save(); Py.exportProject('')">Backup all</button><button onclick="Py.importFile()">Restore ZIP</button></div>
 <h4>This file</h4><div class="grid"><button onclick="renameFile()">Rename</button><button onclick="save(); Py.exportFile(cur)">Export</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button><button onclick="delFile()">Delete</button></div>
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
@@ -113,7 +115,8 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <span id="typed"></span></pre>
 </section>
 <section id="p-term" class="page">
-<div class="row"><button onclick="go('editor')">←</button><b style="flex:1">Terminal</b><button onclick="Py.stop()">■</button><button onclick="term()">↻</button></div>
+<div class="row"><button onclick="go('editor')">←</button><b style="flex:1">Terminal</b><button onclick="newTerm()">＋</button><button onclick="closeTerm()">×</button></div>
+<div class="row" id="ttabs"></div>
 <div class="row"><button onclick="zoomTerm(-1)">A−</button><button onclick="zoomTerm(1)">A+</button><button onclick="copyTerm()">Copy</button><button onclick="xt.paste(Py.pasteText())">Paste</button></div>
 <div id="xt"></div><div id="tkeys"></div>
 </section>
@@ -279,7 +282,7 @@ let placeTimer;
 for(const e of ['cursorActivity', 'scroll']) cm.on(e, () => { clearTimeout(placeTimer); placeTimer = setTimeout(remember, 500); });
 function remember(){
   note();
-  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow, places, termSize}));
+  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow, places, termSize, runs}));
 }
 function look(){
   document.body.dataset.theme = themeName;
@@ -457,45 +460,93 @@ function session(title, start){
   if($('go').disabled) return;
   mode = 'out'; save(); resume(); clearLog(); $('ctitle').textContent = title; go('console'); start();
 }
-let mode = 'out', shellOn = false, xt = null, tctrl = false;
+let mode = 'out', shellOn = false, xt = null, tctrl = false, terms = [], tcur = null, nextId = 1;
 const cells = () => {
   const c = xt._core._renderService.dimensions.css.cell;
   return [Math.max(20, Math.floor(($('xt').clientWidth - 14) / (c.width || 8))), Math.max(5, Math.floor(($('xt').clientHeight - 8) / (c.height || 17)))];
 };
 function fit(){
-  if(!xt || !$('p-term').classList.contains('on')) return;
+  if(!tcur || !$('p-term').classList.contains('on')) return;
   const [c, r] = cells();
   xt.resize(c, r);
-  if(shellOn) Py.type('\0' + c + ' ' + r);
+  if(tcur.alive) Py.type(tcur.id, '\0' + c + ' ' + r);
 }
 window.addEventListener('resize', () => setTimeout(fit, 100));
 function held(on){ tctrl = on; $('tctrl').classList.toggle('held', on); }
 function keys(data){
+  if(!tcur) return;
   if(tctrl && data.length === 1){ data = String.fromCharCode(data.charCodeAt(0) & 31); held(false); }
-  Py.type(data);
+  Py.type(tcur.id, data);
+}
+function makeKeys(){
+  if($('tkeys').children.length) return;
+  for(const [label, data] of [['Esc','\x1b'],['Tab','\t'],['Ctrl',null],['/','/'],['-','-'],['↑','\x1b[A'],['|','|'],['~','~'],
+      ['^C','\x03'],['$','$'],['"','"'],['*','*'],['>','>'],['←','\x1b[D'],['↓','\x1b[B'],['→','\x1b[C']]){
+    const b = document.createElement('button');
+    b.textContent = label;
+    if(!data) b.id = 'tctrl';
+    b.onpointerdown = e => e.preventDefault();
+    b.onclick = () => data ? keys(data) : held(!tctrl);
+    $('tkeys').append(b);
+  }
+}
+function select(t){
+  tcur = t; xt = t.xt;
+  for(const x of terms) x.el.hidden = x !== t;
+  $('ttabs').replaceChildren(...terms.map((x, i) => {
+    const b = document.createElement('button');
+    b.textContent = 'Shell ' + (i + 1);
+    b.className = x === t ? 'pick on' : 'pick';
+    b.onclick = () => select(x);
+    return b;
+  }));
+  const css = getComputedStyle(document.body), v = n => css.getPropertyValue(n).trim();
+  xt.options.theme = {background:v('--bg'), foreground:v('--text'), cursor:v('--accent')};
+  xt.options.fontSize = termSize;
+  fit(); xt.focus();
+}
+function newTerm(){
+  if(terms.length >= 3) return toast('Three terminals at most');
+  const t = {id:nextId++, el:document.createElement('div'), xt:new Terminal({fontSize:termSize, cursorBlink:true}), alive:false};
+  $('xt').append(t.el);
+  terms.push(t);
+  t.xt.open(t.el);
+  t.xt.onData(keys);
+  select(t);
+  const [c, r] = cells();
+  xt.resize(c, r);
+  t.alive = true;
+  Py.term(t.id, c, r);
+}
+function closeTerm(){
+  if(!tcur) return;
+  Py.closeTerm(tcur.id);
+  tcur.xt.dispose(); tcur.el.remove();
+  terms = terms.filter(x => x !== tcur);
+  tcur = xt = null;
+  if(terms.length) select(terms[terms.length - 1]); else go('editor');
+}
+function termData(id, s){ terms.find(t => t.id === id)?.xt.write(s); }
+function termExit(id){
+  const t = terms.find(x => x.id === id);
+  if(t){ t.alive = false; t.xt.write('\r\n[closed]\r\n'); }
 }
 function term(){
   if($('go').disabled) return;
   go('term');
-  if(!xt){
-    xt = new Terminal({fontSize:termSize, cursorBlink:true});
-    xt.open($('xt'));
-    xt.onData(keys);
-    for(const [label, data] of [['Esc','\x1b'],['Tab','\t'],['Ctrl',null],['/','/'],['-','-'],['↑','\x1b[A'],['|','|'],['~','~'],
-        ['^C','\x03'],['$','$'],['"','"'],['*','*'],['>','>'],['←','\x1b[D'],['↓','\x1b[B'],['→','\x1b[C']]){
-      const b = document.createElement('button');
-      b.textContent = label;
-      if(!data) b.id = 'tctrl';
-      b.onpointerdown = e => e.preventDefault();
-      b.onclick = () => data ? keys(data) : held(!tctrl);
-      $('tkeys').append(b);
-    }
-  }
-  const css = getComputedStyle(document.body), v = n => css.getPropertyValue(n).trim();
-  xt.options.theme = {background:v('--bg'), foreground:v('--text'), cursor:v('--accent')};
-  if(!shellOn){ xt.reset(); mode = 'term'; const [c, r] = cells(); xt.resize(c, r); Py.term(c, r); }
-  else fit();
-  xt.focus();
+  makeKeys();
+  tcur ? select(tcur) : newTerm();
+}
+let runs = {};
+const project = f => f.includes('/') ? f.split('/')[0] : '';
+async function runOptions(){
+  const p = project(cur), o = runs[p] || {};
+  const main = await dialog('Main file path for ' + (p || 'workspace') + ' (empty = current file)', o.main || '', 'Next');
+  if(main === null) return;
+  const args = await dialog('Arguments', o.args || '', 'Save');
+  if(args === null) return;
+  runs[p] = {main:clean(main), args};
+  remember(); toast('Saved');
 }
 function repl(){ session('Interpreter', () => Py.repl()); }
 async function delFile(){
@@ -514,12 +565,15 @@ function running(on){
   $('go').innerHTML = '<svg viewBox="0 0 24 24"><path d="' + (on ? 'M6 6h12v12H6z' : 'M7 4l13 8-13 8z') + '"/></svg>';
   $('go').title = on ? 'Stop' : 'Run';
 }
-function run(file = cur){
+function run(file){
   if($('go').disabled) return;
-  if(!JSON.parse(Py.list()).includes(file)) file = cur;
+  const list = JSON.parse(Py.list());
+  if(!file) file = list.includes(runs[project(cur)]?.main) ? runs[project(cur)].main : cur;
+  if(!list.includes(file)) file = cur;
+  const args = (runs[project(file)]?.args || '').match(/"[^"]*"|'[^']*'|\S+/g) || [];
   lastRun = file;
   mode = 'out';
-  save(); resume(); clearLog(); $('ctitle').textContent = 'Output'; go('console'); Py.run(file);
+  save(); resume(); clearLog(); $('ctitle').textContent = 'Output'; go('console'); Py.runArgs(file, JSON.stringify(args.map(a => a.replace(/^(["'])(.*)\1$/, '$2'))));
 }
 function reload(name){
   delete docs[name];
@@ -729,7 +783,7 @@ try { saved = JSON.parse(Py.read('.settings.json')); } catch(e) {}
 tabs = saved.tabs || [];
 themeName = ['midnight','aurora','light'].includes(saved.themeName) ? saved.themeName : 'midnight';
 runLow = !!saved.runLow;
-places = saved.places || {}; termSize = saved.termSize || 13;
+places = saved.places || {}; runs = saved.runs || {}; termSize = saved.termSize || 13;
 size = saved.size || 14;
 wrap = !!saved.wrap;
 look();

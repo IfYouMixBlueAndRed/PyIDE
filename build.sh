@@ -10,8 +10,8 @@ PASS="$HOME/.pyide-keypass"
 PYV=3.14.11
 PKG="python-$PYV-aarch64-linux-android.tar.gz"
 SHA=7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
-VERSION=1.6
-CODE=18
+VERSION=1.7
+CODE=19
 
 pkg install -y openjdk-21 aapt aapt2 d8 apksigner clang zip unzip wget python python-pip
 [ -d "$HOME/storage" ] || { echo "Run termux-setup-storage first"; exit 1; }
@@ -62,6 +62,7 @@ cp "$HERE"/python/*.py "$OUT/ide/"
 
 echo "Editor"
 cp "$HERE/web/index.html" "$ASSETS/web/"
+python "$HERE/selfcheck.py" || exit 1
 CDN=https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16
 for f in codemirror.min.js codemirror.min.css mode/python/python.min.js theme/dracula.min.css \
     theme/monokai.min.css theme/eclipse.min.css addon/search/searchcursor.min.js addon/comment/comment.min.js \
