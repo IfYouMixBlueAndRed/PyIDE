@@ -66,14 +66,16 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 #add .x{align-self:flex-end;background:none;font-size:20px}
 #list summary{display:flex;align-items:center;gap:4px;margin:0;list-style:none}#list summary span{flex:1}
 #list summary button{width:40px;text-align:center;padding:0}#list summary svg{width:18px;height:18px;color:var(--accent)}
+#hits button{display:block;width:100%;text-align:left;margin-bottom:6px;font:13px monospace;word-break:break-all}
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
-  <button id="go" onclick="run()" disabled><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
+  <button id="go" onclick="busy ? Py.stop() : run()" disabled><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
   <button onclick="$('menu').hidden=!$('menu').hidden">⋮</button>
 </header>
 <div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
 <h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
+<div class="grid"><button onclick="go('search'); $('pq').focus()">Search project</button></div>
 <h4>This file</h4><div class="grid"><button onclick="renameFile()">Rename</button><button onclick="save(); Py.exportFile(cur)">Export</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button><button onclick="delFile()">Delete</button></div>
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
@@ -81,7 +83,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div id="add" hidden onclick="this.hidden=true"><div onclick="event.stopPropagation()">
   <button class="x" aria-label="Close" onclick="$('add').hidden=true">×</button>
   <button onclick="$('add').hidden=true; newFile()">Create New File</button>
-  <button onclick="$('add').hidden=true; save(); Py.importFile()">Open File</button>
+  <button onclick="$('add').hidden=true; save(); Py.openPhone()">Open File</button>
 </div></div>
 <div id="shade" hidden onclick="drawer(false)"></div>
 <div id="drawer" hidden>
@@ -101,7 +103,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
   <div class="row" id="keys"></div>
 </section>
 <section id="p-console" class="page">
-  <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="$('p-console').classList.toggle('tall')">⤢</button><button onclick="run()">▶</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
+  <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="$('p-console').classList.toggle('tall')">⤢</button><button onclick="run(lastRun || cur)">↻ Rerun</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
   <pre id="log">Preparing Python...
 </pre>
   <div class="row"><input id="inp" placeholder="input() goes here" onkeydown="if(event.key==='Enter')send()"><button onclick="send()">Send</button></div>
@@ -115,6 +117,10 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
   <div class="row"><button onclick="go('editor')">←</button><b>Pip packages</b></div>
   <div class="row"><input id="pkg" placeholder="package name" autocapitalize="off"></div>
   <div class="row"><button onclick="pip('install')">Install</button><button onclick="pip('uninstall')">Remove</button><button onclick="pip('list')">Installed list</button></div>
+</section>
+<section id="p-search" class="page">
+<div class="row"><button onclick="go('editor')">←</button><input id="pq" placeholder="Search all files" autocapitalize="off" oninput="findAll()"></div>
+<div class="scroll" id="hits"></div>
 </section>
 <section id="p-settings" class="page">
 <div class="row"><button onclick="go('editor')">←</button><b>Settings</b></div>
@@ -345,7 +351,39 @@ async function delFile(){
   cur = null;
   show(); toast('Deleted');
 }
-function run(){ if($('go').disabled) return; save(); resume(); clearLog(); $('ctitle').textContent = 'Output'; go('console'); Py.run(cur); }
+let busy = false, lastRun = null;
+function running(on){
+  busy = on;
+  $('go').innerHTML = '<svg viewBox="0 0 24 24"><path d="' + (on ? 'M6 6h12v12H6z' : 'M7 4l13 8-13 8z') + '"/></svg>';
+  $('go').title = on ? 'Stop' : 'Run';
+}
+function run(file = cur){
+  if($('go').disabled) return;
+  if(!JSON.parse(Py.list()).includes(file)) file = cur;
+  lastRun = file;
+  save(); resume(); clearLog(); $('ctitle').textContent = 'Output'; go('console'); Py.run(file);
+}
+function reload(name){
+  delete docs[name];
+  if(cur === name){ clearTimeout(timer); cur = null; }
+  openFile(name); go('editor');
+}
+function findAll(){
+  const q = $('pq').value.toLowerCase(), found = [];
+  save();
+  if(q) for(const f of JSON.parse(Py.list())){
+    if(!/\.(py|txt|md|json|csv|html|css|js|toml|ini|cfg|ya?ml)$/i.test(f)) continue;
+    Py.read(f).split('\n').forEach((text, i) => {
+      if(found.length >= 200 || !text.toLowerCase().includes(q)) return;
+      const b = document.createElement('button');
+      b.textContent = f + ':' + (i + 1) + '  ' + text.trim().slice(0, 80);
+      b.onclick = () => { openFile(f); go('editor'); cm.setCursor(i, 0); cm.focus(); };
+      found.push(b);
+    });
+  }
+  $('hits').replaceChildren(...found);
+  if(q && !found.length) $('hits').textContent = 'No matches';
+}
 const points = {};
 let paused = false, pending = '', nowLine = null;
 function toggle(n){

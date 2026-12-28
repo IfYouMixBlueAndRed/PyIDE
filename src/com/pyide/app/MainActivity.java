@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface
     public void save(String name, String text) {
+        if (!same(file(name), text)) writeBack(name, text);
         file(name).getParentFile().mkdirs();
         try (Writer w = new OutputStreamWriter(new FileOutputStream(file(name)), "UTF-8")) {
             w.write(text);
@@ -119,7 +120,10 @@ public class MainActivity extends Activity {
         File target = file(to);
         if (target.exists()) return false;
         target.getParentFile().mkdirs();
-        return file(from).renameTo(target);
+        if (!file(from).renameTo(target)) return false;
+        String link = links().getString(from, null);
+        if (link != null) links().edit().remove(from).putString(to, link).apply();
+        return true;
     }
 
     void folderNames(File folder, String prefix, List<String> found) {
@@ -156,6 +160,7 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface
     public void del(String name) {
+        links().edit().remove(name).apply();
         File f = file(name);
         f.delete();
         for (File d = f.getParentFile(); inside(d, projects); d = d.getParentFile()) {
@@ -247,6 +252,39 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    android.content.SharedPreferences links() {
+        return getSharedPreferences("links", MODE_PRIVATE);
+    }
+
+    // Writes a changed file back to the phone file it was opened from
+    void writeBack(String name, String text) {
+        String link = links().getString(name, null);
+        if (link == null) return;
+        try (OutputStream out = getContentResolver().openOutputStream(Uri.parse(link), "wt")) {
+            out.write(text.getBytes("UTF-8"));
+        } catch (Exception e) {
+            js("toast('Could not save to the phone file')");
+        }
+    }
+
+    boolean same(File f, String text) {
+        try {
+            return f.isFile() && Arrays.equals(java.nio.file.Files.readAllBytes(f.toPath()), text.getBytes("UTF-8"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public void openPhone() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        runOnUiThread(() -> startActivityForResult(pick, 4));
+    }
+
     void launch(List<String> args) {
         stop();
         try {
@@ -256,6 +294,7 @@ public class MainActivity extends Activity {
             pb.directory(cwd);
             Process p = pb.start();
             proc = p;
+            js("running(true)");
             new Thread(() -> output(p)).start();
         } catch (IOException e) {
             print("Could not run: " + e + "\n");
@@ -271,7 +310,10 @@ public class MainActivity extends Activity {
                 Thread.sleep(30);
             }
             int exit = p.waitFor();
-            if (proc == p) print("\n[finished, exit code " + exit + "]\n");
+            if (proc == p) {
+                print("\n[finished, exit code " + exit + "]\n");
+                js("running(false)");
+            }
         } catch (Exception e) {
             if (proc == p) print("\n[" + e + "]\n");
         }
@@ -308,6 +350,7 @@ public class MainActivity extends Activity {
             pb.redirectErrorStream(true);
             Process p = pb.start();
             proc = p;
+            js("running(true)");
             new Thread(() -> output(p)).start();
             String setup = "python() { '" + exe + "' \"$@\"; }\n";
             File[] wheels = new File(getFilesDir(), "python/lib/python3.14/ensurepip/_bundled")
@@ -399,7 +442,39 @@ public class MainActivity extends Activity {
         if (result != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         try {
-            if (request == 1) {
+            if (request == 4) {
+                String name = "opened.py";
+                try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        int column = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (column >= 0) name = new File(c.getString(column)).getName();
+                    }
+                }
+                if (name.toLowerCase().endsWith(".zip")) {
+                    String first = importZip(uri, name);
+                    if (first != null) js("openFile(" + JSONObject.quote(first) + ")");
+                    return;
+                }
+                String free = null;
+                for (java.util.Map.Entry<String, ?> e : links().getAll().entrySet())
+                    if (uri.toString().equals(e.getValue())) free = e.getKey();
+                if (free == null) {
+                    free = name;
+                    for (int i = 2; file(free).exists(); i++) free = i + "_" + name;
+                }
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(file(free))) {
+                    copy(in, out);
+                }
+                try {
+                    getContentResolver().takePersistableUriPermission(uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    links().edit().putString(free, uri.toString()).apply();
+                } catch (SecurityException e) {
+                    js("toast('Opened as a copy: this file cannot be written')");
+                }
+                js("reload(" + JSONObject.quote(free) + ")");
+            } else if (request == 1) {
                 String name = "imported.py";
                 try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
                     if (c != null && c.moveToFirst()) {
@@ -453,6 +528,7 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface
     public void stop() {
+        js("running(false)");
         Process p = proc;
         proc = null;
         if (p != null && p.isAlive()) {
