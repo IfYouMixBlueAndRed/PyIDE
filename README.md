@@ -16,3 +16,7 @@ Packages with native code need a prebuilt Android wheel. Only install packages y
 ## Third-party software
 
 The APK includes CPython (PSF License), CodeMirror, Jedi, parso and pyflakes (MIT).
+
+### Plannings
+
+To enable the app run graphical Python Codes.
