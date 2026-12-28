@@ -10,8 +10,8 @@ PASS="$HOME/.pyide-keypass"
 PYV=3.14.11
 PKG="python-$PYV-aarch64-linux-android.tar.gz"
 SHA=7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
-VERSION=1.9
-CODE=23
+VERSION=2.0
+CODE=24
 
 pkg install -y openjdk-21 aapt aapt2 d8 apksigner clang zip unzip wget python python-pip
 [ -d "$HOME/storage" ] || { echo "Run termux-setup-storage first"; exit 1; }
@@ -58,6 +58,7 @@ echo "Autocomplete libraries"
 pip download --only-binary=:all: --no-deps -d "$OUT/wheels" jedi parso pyflakes
 for w in "$OUT"/wheels/*.whl; do unzip -qo "$w" -d "$OUT/ide"; done
 cp "$HERE"/python/*.py "$OUT/ide/"
+cp -r "$HERE/python/turtlelib" "$OUT/ide/"
 (cd "$OUT/ide" && zip -qr "$ASSETS/libs.zip" . -x '*__pycache__*')
 
 echo "Editor"

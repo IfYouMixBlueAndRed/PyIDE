@@ -36,8 +36,10 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 .cm-s-app .cm-def,.cm-s-app .cm-builtin{color:var(--def)}.cm-s-app .cm-comment{color:var(--mute);font-style:italic}
 .cm-line-on{background:#8881}
 #status{padding:4px 12px;font-size:13px;color:var(--num)}#status:empty{display:none}
-#keys{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;padding:6px 4px;background:var(--panel);flex-shrink:0}
-#keys button{padding:0;font:14px monospace;border-radius:8px}#keys button.held{background:var(--accent);color:var(--on)}
+#keys{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px 4px;background:var(--panel);flex-shrink:0}
+#keys>div{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}#keys>div[hidden]{display:none}
+#turtle{position:fixed;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column}#turtle[hidden]{display:none}#tbox{flex:1;position:relative;background:#000}#tbox canvas{position:absolute;inset:0;width:100%;height:100%}
+#keys button{min-width:0;overflow:hidden;padding:0;font:14px monospace;border-radius:8px}#keys button.held{background:var(--accent);color:var(--on)}
 .page{position:fixed;inset:0;background:var(--bg);z-index:5}.page.on{animation:up .25s}
 #inp{position:fixed;left:0;bottom:0;width:1px;height:1px;min-height:0;padding:0;opacity:0}
 #inp:focus~#log #typed::after{content:'▌';color:var(--accent)}
@@ -83,11 +85,12 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
 <h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="format()">Format</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
 <div class="grid"><button onclick="go('search'); $('pq').focus()">Search project</button></div>
-<h4>Project</h4><div class="grid"><button onclick="runOptions()">Run options</button><button onclick="drawingTest()">Drawing test</button><button onclick="save(); Py.exportProject('')">Backup all</button><button onclick="Py.importFile()">Restore ZIP</button></div>
+<h4>Project</h4><div class="grid"><button onclick="runOptions()">Run options</button><button onclick="drawingTest()">Drawing test</button><button onclick="$('turtle').hidden=false; paint()">Turtle screen</button><button onclick="save(); Py.exportProject('')">Backup all</button><button onclick="Py.importFile()">Restore ZIP</button></div>
 <h4>This file</h4><div class="grid"><button onclick="renameFile()">Rename</button><button onclick="save(); Py.exportFile(cur)">Export</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button><button onclick="delFile()">Delete</button></div>
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
 <div id="toast" hidden></div>
+<div id="turtle" hidden><div class="row"><button onclick="$('turtle').hidden=true">←</button><b style="flex:1">Turtle</b><button onclick="Py.stop()">■</button></div><div id="tbox"><canvas id="tc"></canvas><canvas id="tcur2"></canvas></div></div>
 <div id="draw" class="over" hidden onclick="this.hidden=true"><div class="sheet"><canvas id="canvas" width="300" height="300" style="display:block;margin:10px auto;background:#000"></canvas></div></div>
 <div id="tsel" class="over" hidden><div class="sheet"><div class="row"><button onclick="pasteTerm()">Paste</button><b style="flex:1">Hold text to select and copy</b><button onclick="$('tsel').hidden=true">×</button></div><pre id="tt"></pre></div></div>
 <div id="act" class="over" hidden onclick="this.hidden=true"><div class="sheet"><h4 id="an"></h4><div class="grid"><button onclick="act('rename')">Rename</button><button onclick="act('move')">Move</button><button onclick="act('duplicate')">Duplicate</button><button onclick="act('delete')">Delete</button></div></div></div>
@@ -139,12 +142,15 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div class="row"><button onclick="go('editor')">←</button><input id="pq" placeholder="Search all files" autocapitalize="off" oninput="findAll()"></div>
 <div class="scroll" id="hits"></div>
 </section>
-<section id="p-settings" class="page">
+<section id="p-settings" class="page" style="overflow:auto">
 <div class="row"><button onclick="go('editor')">←</button><b>Settings</b></div>
 <h4>Theme</h4><div class="row"><button class="pick" data-t="midnight" onclick="setTheme('midnight')">Midnight</button><button class="pick" data-t="aurora" onclick="setTheme('aurora')">Aurora</button><button class="pick" data-t="light" onclick="setTheme('light')">Light</button></div>
 <div class="row set">Font size<span><button onclick="zoom(-1)">A−</button> <b id="fs"></b> <button onclick="zoom(1)">A+</button></span></div>
 <div class="row set">Line wrap<button onclick="wrap=!wrap; look(); remember()" id="wb"></button></div>
 <div class="row set">Run button<button onclick="runLow=!runLow; look(); remember()" id="rb"></button></div>
+<h4>Editor keys</h4><div class="row"><input id="k0" aria-label="Key row 1" autocapitalize="off" autocorrect="off" spellcheck="false"></div><div class="row"><input id="k1" aria-label="Key row 2" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+<div class="row set"><small>Separate keys with spaces, 10 per row. Words: tab ctrl up down left right outdent</small></div>
+<div class="row"><button class="pick" onclick="setKeys([$('k0').value, $('k1').value])">Apply</button><button class="pick" onclick="setKeys(defaultKeys.slice())">Reset keys</button></div>
 </section>
 <link rel="stylesheet" href="xterm.css">
 <script>
@@ -206,6 +212,7 @@ function go(name){
 function back(){
   if(closeDialog) closeDialog(null);
   else if(!$('act').hidden) $('act').hidden = true;
+  else if(!$('turtle').hidden) $('turtle').hidden = true;
   else if(!$('draw').hidden) $('draw').hidden = true;
   else if(!$('tsel').hidden) $('tsel').hidden = true;
   else if(!$('add').hidden) $('add').hidden = true;
@@ -315,7 +322,7 @@ let placeTimer;
 for(const e of ['cursorActivity', 'scroll']) cm.on(e, () => { clearTimeout(placeTimer); placeTimer = setTimeout(remember, 500); });
 function remember(){
   note();
-  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow, places, termSize, runs}));
+  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow, places, termSize, runs, keyRows}));
 }
 function look(){
   document.body.dataset.theme = themeName;
@@ -337,6 +344,48 @@ function drawSquare([x, y, side, color]){
   g.fillRect(x, y, side, side);
   $('draw').hidden = false;
 }
+let tOps = [], tBg = '#000', tCurs = {}, tSize = '';
+function turtle(ops){
+  for(const op of ops){
+    if(op[0] === 'new'){ tOps = []; tCurs = {}; tBg = '#000'; tSize = ''; $('turtle').hidden = false; }
+    else if(op[0] === 'c') { tOps = []; tSize = ''; }
+    else if(op[0] === 'bg') { tBg = op[1]; tSize = ''; }
+    else if(op[0] === 'cur') tCurs[op[1]] = op.slice(2);
+    else tOps.push(op);
+  }
+  paint(ops);
+}
+// 400 turtle units span the shorter side; (0, 0) is the middle
+function paint(fresh){
+  if($('turtle').hidden) return;
+  const box = $('tbox'), w = box.clientWidth, h = box.clientHeight, r = window.devicePixelRatio || 1;
+  const full = !fresh || tSize !== w + 'x' + h;
+  const [g, c] = ['tc', 'tcur2'].map(id => {
+    const el = $(id);
+    if(el.width !== Math.round(w * r) || el.height !== Math.round(h * r)){ el.width = Math.round(w * r); el.height = Math.round(h * r); }
+    const x = el.getContext('2d'), k = Math.min(w, h) / 400 * r;
+    x.setTransform(k, 0, 0, k, w * r / 2, h * r / 2);
+    return x;
+  });
+  tSize = w + 'x' + h;
+  box.style.background = tBg;
+  if(full) g.clearRect(-5000, -5000, 10000, 10000);
+  g.lineCap = g.lineJoin = 'round';
+  for(const [type, ...a] of full ? tOps : fresh){
+    g.beginPath();
+    if(type === 'l'){ const [x1, y1, x2, y2, col, width] = a; g.strokeStyle = col; g.lineWidth = width; g.moveTo(x1, -y1); g.lineTo(x2, -y2); g.stroke(); }
+    else if(type === 'd'){ const [x, y, size, col] = a; g.fillStyle = col; g.arc(x, -y, size / 2, 0, 7); g.fill(); }
+    else if(type === 'f'){ g.fillStyle = a[1]; for(const [x, y] of a[0]) g.lineTo(x, -y); g.fill('evenodd'); }
+    else if(type === 't'){ const [x, y, text, col, size, align] = a; g.fillStyle = col; g.font = size * 1.33 + 'px sans-serif'; g.textAlign = align; g.fillText(text, x, -y); }
+  }
+  c.clearRect(-5000, -5000, 10000, 10000);
+  for(const [x, y, heading, shown, col] of Object.values(tCurs)){
+    if(!shown) continue;
+    c.save(); c.translate(x, -y); c.rotate(-heading * Math.PI / 180);
+    c.fillStyle = col; c.beginPath(); c.moveTo(8, 0); c.lineTo(-6, 6); c.lineTo(-6, -6); c.fill(); c.restore();
+  }
+}
+window.addEventListener('resize', () => paint());
 function drawingTest(){
   save();
   if(!JSON.parse(Py.list()).includes('square.py'))
@@ -699,6 +748,7 @@ function pause(p){
   if(p.result) return $('evals').prepend(tree(p.result));
   resume();
   paused = true;
+  $('turtle').hidden = true;
   if(p.file !== cur && JSON.parse(Py.list()).includes(p.file)) openFile(p.file);
   go('editor');
   nowLine = cm.addLineClass(p.line - 1, 'background', 'now');
@@ -730,7 +780,7 @@ function send(){
 function out(s){
   if(mode === 'term') return xt.write(s);
   if(/\n\[(finished|stopped)/.test(s)) resume();
-  s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { const d = JSON.parse(json); d.square ? drawSquare(d.square) : pause(d); return ''; });
+  s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { const d = JSON.parse(json); d.turtle ? turtle(d.turtle) : d.square ? drawSquare(d.square) : pause(d); return ''; });
   const cut = s.indexOf('\x1e');
   pending = cut < 0 ? '' : s.slice(cut);
   if(cut >= 0) s = s.slice(0, cut);
@@ -805,7 +855,15 @@ cm.on('beforeChange', (e, ch) => {
   if(f){ ch.cancel(); setTimeout(f); }
 });
 const moves = {'←':'goCharLeft', '→':'goCharRight', '↑':'goLineUp', '↓':'goLineDown', 'Tab':'defaultTab', '⇤':'indentLess'};
-for(const k of ['Tab','Ctrl','/','=','(',')','↑',':', '⇤','_','"','#','[','←','↓','→']){
+const defaultKeys = ['Tab Ctrl / = ( ) ↑ :', '⇤ _ " # [ ← ↓ →'];
+const keyNames = {tab:'Tab', ctrl:'Ctrl', up:'↑', down:'↓', left:'←', right:'→', outdent:'⇤'};
+let keyRows = defaultKeys.slice();
+function buildKeys(){
+  hold(null);
+  $('keys').replaceChildren(...keyRows.map(text => {
+    const row = document.createElement('div');
+    for(const word of text.split(/\s+/).filter(Boolean).slice(0, 10)){
+      const k = keyNames[word.toLowerCase()] || word;
   const b = document.createElement('button');
   b.textContent = k;
   b.onpointerdown = e => e.preventDefault();
@@ -816,8 +874,14 @@ for(const k of ['Tab','Ctrl','/','=','(',')','↑',':', '⇤','_','"','#','[','�
     else if(moves[k]) cm.execCommand(moves[k]);
     else cm.replaceSelection(k);
   };
-  $('keys').appendChild(b);
+      row.appendChild(b);
+    }
+    row.hidden = !row.children.length;
+    return row;
+  }));
+  $('k0').value = keyRows[0]; $('k1').value = keyRows[1];
 }
+function setKeys(rows){ keyRows = rows; buildKeys(); remember(); toast('Keys updated'); }
 let lit = null;
 cm.on('cursorActivity', () => {
   if(lit) cm.removeLineClass(lit, 'background', 'cm-line-on');
@@ -833,6 +897,8 @@ runLow = !!saved.runLow;
 places = saved.places || {}; runs = saved.runs || {}; termSize = saved.termSize || 13;
 size = saved.size || 14;
 wrap = !!saved.wrap;
+if(Array.isArray(saved.keyRows)) keyRows = saved.keyRows;
+buildKeys();
 look();
 show(saved.cur || 'main.py');
 go('editor');

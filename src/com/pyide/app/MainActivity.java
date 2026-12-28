@@ -409,6 +409,8 @@ public class MainActivity extends Activity {
         pb.environment().put("LD_LIBRARY_PATH", libs);
         pb.environment().put("HOME", getFilesDir().getPath());
         pb.environment().put("TMPDIR", getCacheDir().getPath());
+        // MPyIDE's own turtle comes before the standard one, which needs tkinter
+        pb.environment().put("PYTHONPATH", new File(getFilesDir(), "ide/turtlelib").getPath());
         pb.environment().put("PYIDE_ROOT", projects.getPath());
         pb.directory(projects);
         return pb;
