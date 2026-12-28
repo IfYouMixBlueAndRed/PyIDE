@@ -10,8 +10,8 @@ PASS="$HOME/.pyide-keypass"
 PYV=3.14.11
 PKG="python-$PYV-aarch64-linux-android.tar.gz"
 SHA=7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
-VERSION=1.7
-CODE=19
+VERSION=1.7.1
+CODE=20
 
 pkg install -y openjdk-21 aapt aapt2 d8 apksigner clang zip unzip wget python python-pip
 [ -d "$HOME/storage" ] || { echo "Run termux-setup-storage first"; exit 1; }
@@ -72,6 +72,7 @@ for f in codemirror.min.js codemirror.min.css mode/python/python.min.js theme/dr
 done
 
 echo "App"
+python "$HERE/brand.py" || exit 1
 aapt2 compile --dir "$HERE/res" -o "$OUT/res.zip"
 aapt2 link -o "$OUT/unsigned.apk" -I "$JAR" --manifest "$HERE/AndroidManifest.xml" "$OUT/res.zip" \
   --min-sdk-version 26 --target-sdk-version 34 --version-code $CODE --version-name $VERSION
@@ -82,7 +83,7 @@ wget -q -O "$ASSETS/web/xterm.js" "$XT/lib/xterm.js"
 wget -q -O "$ASSETS/web/xterm.css" "$XT/css/xterm.css"
 (cd "$OUT/apk" && zip -qr "$OUT/unsigned.apk" classes.dex lib assets)
 zipalign -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-APK="$HOME/storage/downloads/PyIDE-$VERSION.apk"
+APK="$HOME/storage/downloads/MPyIDE-$VERSION.apk"
 apksigner sign --ks "$KEY" --ks-pass file:"$PASS" --out "$APK" "$OUT/aligned.apk"
 rm -f "$APK.idsig"
 echo "Done: $APK"

@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public void copyText(String text) {
         ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                .setPrimaryClip(android.content.ClipData.newPlainText("PyIDE", text));
+                .setPrimaryClip(android.content.ClipData.newPlainText("MPyIDE", text));
     }
 
     @JavascriptInterface

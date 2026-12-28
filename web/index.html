@@ -71,6 +71,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 #hits button{display:block;width:100%;text-align:left;margin-bottom:6px;font:13px monospace;word-break:break-all}
 .over{position:fixed;inset:0;background:#0007;z-index:9;display:flex;align-items:flex-end}.pkg{display:flex;justify-content:space-between;align-items:center;padding:4px 6px}
 #xt>div{height:100%}#ttabs{padding:0 8px 6px}.sheet{max-height:85vh;overflow:auto}
+#tt{margin:0 10px;max-height:55vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:13px monospace;user-select:text;-webkit-user-select:text}
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
@@ -85,6 +86,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
 <div id="toast" hidden></div>
+<div id="tsel" class="over" hidden><div class="sheet"><div class="row"><button onclick="pasteTerm()">Paste</button><b style="flex:1">Hold text to select and copy</b><button onclick="$('tsel').hidden=true">×</button></div><pre id="tt"></pre></div></div>
 <div id="act" class="over" hidden onclick="this.hidden=true"><div class="sheet"><h4 id="an"></h4><div class="grid"><button onclick="act('rename')">Rename</button><button onclick="act('move')">Move</button><button onclick="act('duplicate')">Duplicate</button><button onclick="act('delete')">Delete</button></div></div></div>
 <div id="add" hidden onclick="this.hidden=true"><div onclick="event.stopPropagation()">
   <button class="x" aria-label="Close" onclick="$('add').hidden=true">×</button>
@@ -117,7 +119,6 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <section id="p-term" class="page">
 <div class="row"><button onclick="go('editor')">←</button><b style="flex:1">Terminal</b><button onclick="newTerm()">＋</button><button onclick="closeTerm()">×</button></div>
 <div class="row" id="ttabs"></div>
-<div class="row"><button onclick="zoomTerm(-1)">A−</button><button onclick="zoomTerm(1)">A+</button><button onclick="copyTerm()">Copy</button><button onclick="xt.paste(Py.pasteText())">Paste</button></div>
 <div id="xt"></div><div id="tkeys"></div>
 </section>
 <section id="p-debug" class="page">
@@ -175,6 +176,7 @@ function go(name){
 function back(){
   if(closeDialog) closeDialog(null);
   else if(!$('act').hidden) $('act').hidden = true;
+  else if(!$('tsel').hidden) $('tsel').hidden = true;
   else if(!$('add').hidden) $('add').hidden = true;
   else if(!$('menu').hidden) $('menu').hidden = true;
   else if(!$('drawer').hidden) drawer(false);
@@ -297,7 +299,7 @@ function look(){
   cm.getWrapperElement().style.fontSize = size + 'px';
   cm.refresh();
 }
-function zoom(step){ size = Math.min(26, Math.max(10, size + step)); look(); remember(); }
+function zoom(step){ size = Math.min(26, Math.max(10, size + step)); look(); for(const t of terms) t.xt.options.fontSize = size; remember(); }
 function setTheme(t){ themeName = t; look(); remember(); }
 function search(from){ return cm.getSearchCursor($('q').value, from, {caseFold:true}); }
 function find(){
@@ -365,19 +367,19 @@ async function gotoLine(){
   const n = parseInt(await dialog('Go to line', '', 'Go'), 10);
   if(n > 0){ cm.setCursor(n - 1, 0); cm.focus(); }
 }
-function zoomTerm(step){
-  termSize = Math.min(24, Math.max(8, termSize + step));
-  xt.options.fontSize = termSize; setTimeout(fit, 80); remember();
+// xterm draws its own text, so a long press opens a panel Android can select from
+function terminalText(){
+  if(!tcur) return;
+  const buf = xt.buffer.active, lines = [];
+  for(let i = Math.max(0, buf.length - 200); i < buf.length; i++) lines.push(buf.getLine(i)?.translateToString(true) || '');
+  $('tt').textContent = lines.join('\n').trimEnd();
+  $('tsel').hidden = false;
 }
-function copyTerm(){
-  let text = xt.getSelection();
-  if(!text){
-    const buf = xt.buffer.active, lines = [];
-    for(let i = 0; i < xt.rows; i++) lines.push(buf.getLine(buf.viewportY + i)?.translateToString(true) || '');
-    text = lines.join('\n').trimEnd();
-  }
-  Py.copyText(text); toast('Copied');
-}
+let holdTimer, holdAt;
+$('xt').addEventListener('touchstart', e => { holdAt = e.touches[0]; clearTimeout(holdTimer); holdTimer = setTimeout(terminalText, 500); }, {passive:true});
+$('xt').addEventListener('touchmove', e => { if(Math.hypot(e.touches[0].clientX - holdAt.clientX, e.touches[0].clientY - holdAt.clientY) > 10) clearTimeout(holdTimer); }, {passive:true});
+for(const n of ['touchend', 'touchcancel']) $('xt').addEventListener(n, () => clearTimeout(holdTimer));
+function pasteTerm(){ $('tsel').hidden = true; xt.paste(Py.pasteText()); }
 let target = null;
 function actions(path){ target = path; $('an').textContent = path; $('act').hidden = false; }
 async function act(kind){
@@ -502,12 +504,12 @@ function select(t){
   }));
   const css = getComputedStyle(document.body), v = n => css.getPropertyValue(n).trim();
   xt.options.theme = {background:v('--bg'), foreground:v('--text'), cursor:v('--accent')};
-  xt.options.fontSize = termSize;
+  xt.options.fontSize = size;
   fit(); xt.focus();
 }
 function newTerm(){
   if(terms.length >= 3) return toast('Three terminals at most');
-  const t = {id:nextId++, el:document.createElement('div'), xt:new Terminal({fontSize:termSize, cursorBlink:true}), alive:false};
+  const t = {id:nextId++, el:document.createElement('div'), xt:new Terminal({fontSize:size, cursorBlink:true}), alive:false};
   $('xt').append(t.el);
   terms.push(t);
   t.xt.open(t.el);
