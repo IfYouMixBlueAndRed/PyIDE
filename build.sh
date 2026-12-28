@@ -10,8 +10,8 @@ PASS="$HOME/.pyide-keypass"
 PYV=3.14.11
 PKG="python-$PYV-aarch64-linux-android.tar.gz"
 SHA=7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
-VERSION=2.0
-CODE=24
+VERSION=2.1
+CODE=25
 
 pkg install -y openjdk-21 aapt aapt2 d8 apksigner clang zip unzip wget python python-pip
 [ -d "$HOME/storage" ] || { echo "Run termux-setup-storage first"; exit 1; }

@@ -624,6 +624,18 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> startActivityForResult(create, 2));
     }
 
+    byte[] picture;
+
+    @JavascriptInterface
+    public void savePicture(String png) {
+        picture = Base64.decode(png, Base64.DEFAULT);
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("image/png");
+        create.putExtra(Intent.EXTRA_TITLE, "turtle.png");
+        runOnUiThread(() -> startActivityForResult(create, 5));
+    }
+
     @JavascriptInterface
     public void exportProject(String name) {
         int slash = name.indexOf('/');
@@ -731,6 +743,11 @@ public class MainActivity extends Activity {
                     }
                 }
                 print("Exported ZIP\n");
+            } else if (request == 5 && picture != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    out.write(picture);
+                }
+                js("toast('Image saved')");
             } else if (exporting != null) {
                 try (InputStream in = new FileInputStream(file(exporting));
                      OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {

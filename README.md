@@ -1,6 +1,6 @@
 # MPyIDE
 
-A Python IDE for Android, built entirely for your phone.
+A Python IDE for Android, built entirely on your phone with Termux.
 
 ## Features
 
@@ -9,6 +9,8 @@ A Python IDE for Android, built entirely for your phone.
 - **Terminal:** up to three shell sessions with `python` and `pip`
 - **Files:** folders, long-press actions, saving back to phone files, ZIP backup and restore
 - **Packages:** install, list and remove with pip
+- **Turtle graphics:** drawing, screen taps, timers, on-screen keys and saving images
+- **Custom keys:** choose your own two rows of editor keys
 - **Themes:** Midnight, Aurora and Light
 
 ## Install
@@ -32,12 +34,11 @@ The signed APK is saved to your Downloads folder. Your signing key stays on your
 ## Limitations
 
 - The terminal uses Android's built-in shell. It has no `pkg` command or Git.
-- Graphics libraries such as pygame, Kivy and Panda3D are not supported yet.
+- Apart from turtle, graphics libraries such as pygame, Kivy and Panda3D are not supported yet.
 
 ## Roadmap
 
-- **2.0:** Git support
-- **Later:** graphics, starting with pygame
+- **Later:** a native graphics window, then pygame
 
 ## Credits
 

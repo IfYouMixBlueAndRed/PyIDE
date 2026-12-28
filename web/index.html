@@ -90,7 +90,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
 <div id="toast" hidden></div>
-<div id="turtle" hidden><div class="row"><button onclick="$('turtle').hidden=true">←</button><b style="flex:1">Turtle</b><button onclick="Py.stop()">■</button></div><div id="tbox"><canvas id="tc"></canvas><canvas id="tcur2"></canvas></div></div>
+<div id="turtle" hidden><div class="row"><button onclick="$('turtle').hidden=true">←</button><b style="flex:1">Turtle</b><button onclick="saveImage()">Save image</button><button onclick="Py.stop()">■</button></div><div id="tbox"><canvas id="tc"></canvas><canvas id="tcur2"></canvas></div><div class="row" id="pad" hidden></div></div>
 <div id="draw" class="over" hidden onclick="this.hidden=true"><div class="sheet"><canvas id="canvas" width="300" height="300" style="display:block;margin:10px auto;background:#000"></canvas></div></div>
 <div id="tsel" class="over" hidden><div class="sheet"><div class="row"><button onclick="pasteTerm()">Paste</button><b style="flex:1">Hold text to select and copy</b><button onclick="$('tsel').hidden=true">×</button></div><pre id="tt"></pre></div></div>
 <div id="act" class="over" hidden onclick="this.hidden=true"><div class="sheet"><h4 id="an"></h4><div class="grid"><button onclick="act('rename')">Rename</button><button onclick="act('move')">Move</button><button onclick="act('duplicate')">Duplicate</button><button onclick="act('delete')">Delete</button></div></div></div>
@@ -347,8 +347,9 @@ function drawSquare([x, y, side, color]){
 let tOps = [], tBg = '#000', tCurs = {}, tSize = '';
 function turtle(ops){
   for(const op of ops){
-    if(op[0] === 'new'){ tOps = []; tCurs = {}; tBg = '#000'; tSize = ''; $('turtle').hidden = false; }
-    else if(op[0] === 'c') { tOps = []; tSize = ''; }
+    if(op[0] === 'new'){ tOps = []; tCurs = {}; tBg = '#000'; tSize = ''; tTaps = false; $('turtle').hidden = false; setPad([]); }
+    else if(op[0] === 'ev') { tTaps = op[2]; setPad(op[1]); }
+    else if(op[0] === 'c') { tOps = op[1] ? tOps.filter(o => o[o.length - 1] !== op[1]) : []; tSize = ''; }
     else if(op[0] === 'bg') { tBg = op[1]; tSize = ''; }
     else if(op[0] === 'cur') tCurs[op[1]] = op.slice(2);
     else tOps.push(op);
@@ -379,13 +380,46 @@ function paint(fresh){
     else if(type === 't'){ const [x, y, text, col, size, align] = a; g.fillStyle = col; g.font = size * 1.33 + 'px sans-serif'; g.textAlign = align; g.fillText(text, x, -y); }
   }
   c.clearRect(-5000, -5000, 10000, 10000);
-  for(const [x, y, heading, shown, col] of Object.values(tCurs)){
+  for(const [x, y, heading, shown, col, shape, wid, len] of Object.values(tCurs)){
     if(!shown) continue;
     c.save(); c.translate(x, -y); c.rotate(-heading * Math.PI / 180);
-    c.fillStyle = col; c.beginPath(); c.moveTo(8, 0); c.lineTo(-6, 6); c.lineTo(-6, -6); c.fill(); c.restore();
+    c.fillStyle = col; c.scale(len || 1, wid || 1); c.beginPath();
+    if(shape === 'square') c.rect(-10, -10, 20, 20);
+    else if(shape === 'circle' || shape === 'turtle') c.arc(0, 0, 10, 0, 7);
+    else if(shape === 'triangle') { c.moveTo(12, 0); c.lineTo(-6, 10); c.lineTo(-6, -10); }
+    else { c.moveTo(8, 0); c.lineTo(-6, 6); c.lineTo(-6, -6); }
+    c.fill(); c.restore();
   }
 }
 window.addEventListener('resize', () => paint());
+let tTaps = false;
+const padNames = {Up:'↑', Down:'↓', Left:'←', Right:'→', space:'Space'};
+function sendEvent(e){ if(busy) Py.command(JSON.stringify(e)); }
+function setPad(list){
+  $('pad').replaceChildren(...list.map(k => {
+    const b = document.createElement('button');
+    b.textContent = padNames[k] || k;
+    b.style.flex = '1';
+    b.onpointerdown = e => { e.preventDefault(); sendEvent({e:'key', k}); };
+    return b;
+  }));
+  $('pad').hidden = !list.length;
+  paint();
+}
+$('tbox').onpointerdown = e => {
+  if(!tTaps) return;
+  const r = $('tbox').getBoundingClientRect(), k = Math.min(r.width, r.height) / 400;
+  sendEvent({e:'click', x:(e.clientX - r.left - r.width / 2) / k, y:(r.height / 2 - e.clientY + r.top) / k});
+};
+function saveImage(){
+  const out = document.createElement('canvas');
+  out.width = $('tc').width; out.height = $('tc').height;
+  if(!out.width) return toast('Nothing to save yet');
+  const g = out.getContext('2d');
+  g.fillStyle = tBg; g.fillRect(0, 0, out.width, out.height);
+  g.drawImage($('tc'), 0, 0); g.drawImage($('tcur2'), 0, 0);
+  Py.savePicture(out.toDataURL('image/png').split(',')[1]);
+}
 function drawingTest(){
   save();
   if(!JSON.parse(Py.list()).includes('square.py'))
@@ -657,6 +691,7 @@ async function delFile(){
 let busy = false, lastRun = null;
 function running(on){
   busy = on;
+  if(!on){ tTaps = false; if(!$('pad').hidden) setPad([]); }
   shellOn = on && mode === 'term';
   $('go').innerHTML = '<svg viewBox="0 0 24 24"><path d="' + (on ? 'M6 6h12v12H6z' : 'M7 4l13 8-13 8z') + '"/></svg>';
   $('go').title = on ? 'Stop' : 'Run';
@@ -780,7 +815,12 @@ function send(){
 function out(s){
   if(mode === 'term') return xt.write(s);
   if(/\n\[(finished|stopped)/.test(s)) resume();
-  s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { const d = JSON.parse(json); d.turtle ? turtle(d.turtle) : d.square ? drawSquare(d.square) : pause(d); return ''; });
+  // A message never contains a new line, so one that was cut off is dropped
+  s = (pending + s).replace(/\x1e([^\x1e\x1f\n]*)\x1f/g, (m, json) => {
+    try { const d = JSON.parse(json); d.turtle ? turtle(d.turtle) : d.square ? drawSquare(d.square) : pause(d); }
+    catch(e) { console.log('Bad message', e); }
+    return '';
+  }).replace(/\x1e[^\x1e\x1f\n]*(?=[\x1e\n])/g, '');
   const cut = s.indexOf('\x1e');
   pending = cut < 0 ? '' : s.slice(cut);
   if(cut >= 0) s = s.slice(0, cut);

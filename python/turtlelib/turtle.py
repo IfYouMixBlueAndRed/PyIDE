@@ -1,17 +1,25 @@
 # MPyIDE's turtle: the common commands, drawn on the app's own canvas
-import atexit, json, math, sys, threading, time
+import atexit, heapq, json, math, os, select, sys, threading, time
 
 if sys.stdout.isatty():
     raise ImportError('turtle drawing works with the Run button, not in the terminal')
 
 _out, _buf, _lock, _mode = sys.__stdout__, [['new']], threading.RLock(), [1.0]
 _tracing = [True]
+_keys, _clicks, _timers, _alive = {}, [], [], [True]
 
 def _flush():
     with _lock:
         while _buf:
-            part = _buf[:100]
-            del _buf[:100]
+            # Writes under 4096 bytes cannot be split apart by a print()
+            count, size = 0, 0
+            for op in _buf:
+                size += len(json.dumps(op)) + 2
+                if count and size > 3900:
+                    break
+                count += 1
+            part = _buf[:count]
+            del _buf[:count]
             _out.write('\x1e' + json.dumps({'turtle': part}) + '\x1f')
             _out.flush()
 
@@ -36,6 +44,42 @@ def _color(c):
     k = 255 / _mode[0]
     return '#%02x%02x%02x' % tuple(max(0, min(255, round(v * k))) for v in c)
 
+def _listening():
+    _emit('ev', sorted({k for k, _ in _keys}), bool(_clicks))
+
+def _bind_key(kind, fun, key):
+    if key is None:
+        return
+    if fun:
+        _keys[key, kind] = fun
+    else:
+        _keys.pop((key, kind), None)
+    _listening()
+
+def _bind_click(owner, fun, add):
+    if not fun or not add:
+        _clicks[:] = [c for c in _clicks if c[0] is not owner]
+    if fun:
+        _clicks.append((owner, fun))
+    _listening()
+
+def _dispatch(line):
+    try:
+        e = json.loads(line)
+        kind = e['e']
+    except (ValueError, KeyError, TypeError):
+        return
+    if kind == 'key':
+        for part in ('press', 'release'):
+            fun = _keys.get((e['k'], part))
+            if fun:
+                fun()
+    elif kind == 'click':
+        x, y = e['x'], e['y']
+        for owner, fun in list(_clicks):
+            if owner is None or (owner._shown and owner.distance(x, y) <= 10 * max(owner._size)):
+                fun(x, y)
+
 class Turtle:
     _count = 0
 
@@ -51,9 +95,11 @@ class Turtle:
         self._pen = self._fill = 'white'
         self._width, self._speed = 1, 3
         self._path, self._lines = None, []
+        self._shape, self._size = 'classic', (1, 1)
 
     def _cursor(self):
-        _emit('cur', self._id, self._x, self._y, self._h, self._shown, self._pen)
+        color = self._pen if self._shape in ('classic', 'arrow') else self._fill
+        _emit('cur', self._id, self._x, self._y, self._h, self._shown, color, self._shape, *self._size)
 
     def _wait(self):
         self._cursor()
@@ -64,7 +110,7 @@ class Turtle:
         if y is None:
             x, y = x
         if self._down:
-            line = ['l', self._x, self._y, x, y, self._pen, self._width]
+            line = ['l', self._x, self._y, x, y, self._pen, self._width, self._id]
             _emit(*line)
             if self._path is not None:
                 self._lines.append(line)
@@ -142,6 +188,7 @@ class Turtle:
         if not c:
             return self._fill
         self._fill = _color(c)
+        self._cursor()
 
     def color(self, *c):
         if not c:
@@ -157,17 +204,17 @@ class Turtle:
     def end_fill(self):
         if self._path is None:
             return
-        _emit('f', self._path, self._fill)
+        _emit('f', self._path, self._fill, self._id)
         for line in self._lines:  # keep the outline on top of the fill
             _emit(*line)
         self._path, self._lines = None, []
 
     def dot(self, size=None, *c):
         size = size or max(self._width + 4, self._width * 2)
-        _emit('d', self._x, self._y, size, _color(c) if c else self._pen)
+        _emit('d', self._x, self._y, size, _color(c) if c else self._pen, self._id)
 
     def write(self, text, move=False, align='left', font=('Arial', 8, 'normal')):
-        _emit('t', self._x, self._y, str(text), self._pen, font[1], align)
+        _emit('t', self._x, self._y, str(text), self._pen, font[1], align, self._id)
 
     def hideturtle(self):
         self._shown = False
@@ -196,11 +243,27 @@ class Turtle:
             x, y = x
         return math.hypot(x - self._x, y - self._y)
 
+    def shape(self, name=None):
+        if name is None:
+            return self._shape
+        if name not in ('classic', 'arrow', 'turtle', 'circle', 'square', 'triangle'):
+            raise ValueError("MPyIDE's turtle has no shape '%s'" % name)
+        self._shape = name
+        self._cursor()
+
+    def shapesize(self, stretch_wid=None, stretch_len=None, outline=None):
+        wid = stretch_wid or 1
+        self._size = (wid, stretch_len or wid)
+        self._cursor()
+
+    def onclick(self, fun, btn=1, add=None):
+        _bind_click(self, fun, add)
+
     def clear(self):
-        _emit('c')
+        _emit('c', self._id)
 
     def reset(self):
-        _emit('c')
+        _emit('c', self._id)
         self._reset_state()
         self._cursor()
 
@@ -233,10 +296,52 @@ class _Screen:
     def update(self):
         _flush()
 
+    def onscreenclick(self, fun, btn=1, add=None):
+        _bind_click(None, fun, add)
+
+    onclick = onscreenclick
+
+    def onkey(self, fun, key):
+        _bind_key('release', fun, key)
+
+    onkeyrelease = onkey
+
+    def onkeypress(self, fun, key=None):
+        _bind_key('press', fun, key)
+
+    def ontimer(self, fun, t=0):
+        heapq.heappush(_timers, (time.monotonic() + t / 1000, id(fun), time.monotonic_ns(), fun))
+
+    # Waits for taps, keys and timers; returns at once if none are set
     def mainloop(self, *a):
+        pending = b''
+        while _alive[0] and (_timers or _keys or _clicks):
+            _flush()
+            wait = max(0, _timers[0][0] - time.monotonic()) if _timers else None
+            if select.select([0], [], [], wait)[0]:
+                data = os.read(0, 4096)
+                if not data:
+                    break
+                *lines, pending = (pending + data).split(b'\n')
+                for line in lines:
+                    _dispatch(line)
+            now, due = time.monotonic(), []
+            while _timers and _timers[0][0] <= now:
+                due.append(heapq.heappop(_timers)[-1])
+            for fun in due:
+                if _alive[0]:
+                    fun()
         _flush()
 
-    done = exitonclick = bye = mainloop
+    done = mainloop
+
+    def bye(self):
+        _alive[0] = False
+        _flush()
+
+    def exitonclick(self):
+        _bind_click(None, lambda x, y: self.bye(), True)
+        self.mainloop()
 
     def title(self, *a):
         pass
@@ -267,7 +372,7 @@ def __getattr__(name):
 
 # Real names, so "from turtle import *" works
 def _export(name):
-    screen = hasattr(_Screen, name)
+    screen = hasattr(_Screen, name) and not hasattr(Turtle, name)
     def call(*a, **k):
         return getattr(_screen if screen else _turtle(), name)(*a, **k)
     globals()[name] = call
