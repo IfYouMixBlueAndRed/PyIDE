@@ -90,6 +90,12 @@ public class MainActivity extends Activity {
         if (projects.list().length == 0) {
             save("main.py", getPreferences(0).getString("code", "print('Hello')\n"));
         }
+        makeWeb();
+    }
+
+    volatile boolean unpacked;
+
+    void makeWeb() {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.setWebChromeClient(new WebChromeClient());
@@ -98,11 +104,37 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 if (!started) new Thread(() -> unpack()).start();
+                else if (unpacked) {
+                    // The screen was rebuilt after a crash
+                    js("ready()");
+                    Process p = proc;
+                    if (p != null && p.isAlive()) js("running(true)");
+                    js("toast('The screen crashed and was reloaded')");
+                }
                 started = true;
+            }
+
+            // Without this, a crash in the WebView's own process closes the whole app
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                if (v != web) return true;
+                // Their screens are lost, so end the terminal sessions
+                for (Integer id : terms.keySet()) closeTerm(id);
+                ((android.view.ViewGroup) v.getParent()).removeView(v);
+                v.destroy();
+                makeWeb();
+                return true;
             }
         });
         setContentView(web);
         web.loadUrl("file:///android_asset/web/index.html");
+    }
+
+    // Save the last keystrokes and cursor position when leaving the app
+    @Override
+    protected void onPause() {
+        web.evaluateJavascript("if (typeof remember === 'function') { save(); remember(); }", null);
+        super.onPause();
     }
 
     void js(String call) {
@@ -731,6 +763,7 @@ public class MainActivity extends Activity {
             // A new marker after every install, so updated helper files are unpacked
             long installed = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
             extract("libs.zip", "ide", "ide-" + installed);
+            unpacked = true;
             js("ready()");
         } catch (IOException | android.content.pm.PackageManager.NameNotFoundException e) {
             print("Setup failed: " + e + "\n");
