@@ -107,7 +107,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <section id="p-console" class="page">
   <div class="row"><button onclick="go('editor')">←</button><b id="ctitle" style="flex:1">Output</b><button onclick="run(lastRun || cur)">↻ Rerun</button><button onclick="Py.stop()">■</button><button onclick="clearLog()">Clear</button></div>
   <input id="inp" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" oninput="$('typed').textContent=this.value" onkeydown="if(event.key==='Enter')send()">
-  <pre id="log" onclick="if(!event.target.closest('a,.link'))$('inp').focus({preventScroll:true})">Preparing Python...
+  <pre id="log">Preparing Python...
 <span id="typed"></span></pre>
 </section>
 <section id="p-term" class="page">
@@ -160,7 +160,7 @@ function go(name){
   drawer(false);
   $('menu').hidden = true;
   if($('n-' + name)) $('n-' + name).classList.remove('new');
-  for(const k of ['console','debug','packages','settings']) $('p-' + k).classList.toggle('on', k === name);
+  for(const k of ['console','term','debug','packages','settings','search']) $('p-' + k).classList.toggle('on', k === name);
   if(name === 'editor') cm.refresh();
   if(name === 'debug') listBreakpoints();
 }
@@ -542,6 +542,7 @@ function render(){
 }
 $('log').onclick = e => {
   const d = e.target.dataset;
+  if(!d.f) return $('inp').focus({preventScroll:true}); // tap on text opens the keyboard
   if(!d.f || !JSON.parse(Py.list()).includes(d.f)) return;
   go('editor');
   if(d.f !== cur) openFile(d.f);
