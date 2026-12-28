@@ -62,6 +62,75 @@ public class MainActivity extends Activity {
         return inside(f, projects) ? f : new File(projects, new File(name).getName());
     }
 
+    void copyTree(File a, File b) throws IOException {
+        if (a.isDirectory()) {
+            b.mkdirs();
+            File[] items = a.listFiles();
+            if (items != null) for (File c : items) copyTree(c, new File(b, c.getName()));
+        } else try (InputStream in = new FileInputStream(a); OutputStream out = new FileOutputStream(b)) {
+            copy(in, out);
+        }
+    }
+
+    void wipe(File f) {
+        File[] items = java.nio.file.Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
+        if (items != null) for (File c : items) wipe(c);
+        f.delete();
+    }
+
+    @JavascriptInterface
+    public boolean duplicate(String from, String to) {
+        if (file(to).exists()) return false;
+        try {
+            copyTree(file(from), file(to));
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public void remove(String name) {
+        if (!inside(file(name), projects)) return;
+        wipe(file(name));
+        for (String k : links().getAll().keySet())
+            if (k.equals(name) || k.startsWith(name + "/")) links().edit().remove(k).apply();
+    }
+
+    @JavascriptInterface
+    public void copyText(String text) {
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(android.content.ClipData.newPlainText("PyIDE", text));
+    }
+
+    @JavascriptInterface
+    public String pasteText() {
+        android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return "";
+        CharSequence text = clip.getItemAt(0).coerceToText(this);
+        return text == null ? "" : text.toString();
+    }
+
+    @JavascriptInterface
+    public void listPackages() {
+        File[] wheels = new File(getFilesDir(), "python/lib/python3.14/ensurepip/_bundled")
+                .listFiles((d, n) -> n.startsWith("pip-") && n.endsWith(".whl"));
+        if (wheels == null || wheels.length == 0) return;
+        String pip = wheels[0].getPath() + "/pip";
+        new Thread(() -> {
+            try {
+                ProcessBuilder pb = python(Arrays.asList(pip, "list", "--format=json", "--disable-pip-version-check"));
+                pb.redirectErrorStream(true);
+                Process p = pb.start();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                copy(p.getInputStream(), out);
+                js("packages(" + JSONObject.quote(out.toString("UTF-8")) + ")");
+            } catch (IOException e) {
+                js("toast('Could not list packages')");
+            }
+        }).start();
+    }
+
     boolean inside(File f, File folder) {
         try {
             return f.getCanonicalPath().startsWith(folder.getCanonicalPath() + File.separator);
@@ -121,8 +190,11 @@ public class MainActivity extends Activity {
         if (target.exists()) return false;
         target.getParentFile().mkdirs();
         if (!file(from).renameTo(target)) return false;
-        String link = links().getString(from, null);
-        if (link != null) links().edit().remove(from).putString(to, link).apply();
+        for (java.util.Map.Entry<String, ?> e : links().getAll().entrySet()) {
+            String k = e.getKey();
+            if (k.equals(from) || k.startsWith(from + "/"))
+                links().edit().remove(k).putString(to + k.substring(from.length()), (String) e.getValue()).apply();
+        }
         return true;
     }
 

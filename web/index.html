@@ -69,6 +69,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 #list summary{display:flex;align-items:center;gap:4px;margin:0;list-style:none}#list summary span{flex:1}
 #list summary button{width:40px;text-align:center;padding:0}#list summary svg{width:18px;height:18px;color:var(--accent)}
 #hits button{display:block;width:100%;text-align:left;margin-bottom:6px;font:13px monospace;word-break:break-all}
+.over{position:fixed;inset:0;background:#0007;z-index:9;display:flex;align-items:flex-end}.pkg{display:flex;justify-content:space-between;align-items:center;padding:4px 6px}
 </style>
 <header><button onclick="drawer(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="name"><div id="title"></div><div id="pos"></div></div>
@@ -76,12 +77,13 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
   <button onclick="$('menu').hidden=!$('menu').hidden">⋮</button>
 </header>
 <div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
-<h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
+<h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="format()">Format</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
 <div class="grid"><button onclick="go('search'); $('pq').focus()">Search project</button></div>
 <h4>This file</h4><div class="grid"><button onclick="renameFile()">Rename</button><button onclick="save(); Py.exportFile(cur)">Export</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button><button onclick="delFile()">Delete</button></div>
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
 <div id="toast" hidden></div>
+<div id="act" class="over" hidden onclick="this.hidden=true"><div class="sheet"><h4 id="an"></h4><div class="grid"><button onclick="act('rename')">Rename</button><button onclick="act('move')">Move</button><button onclick="act('duplicate')">Duplicate</button><button onclick="act('delete')">Delete</button></div></div></div>
 <div id="add" hidden onclick="this.hidden=true"><div onclick="event.stopPropagation()">
   <button class="x" aria-label="Close" onclick="$('add').hidden=true">×</button>
   <button onclick="$('add').hidden=true; newFile()">Create New File</button>
@@ -112,6 +114,7 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 </section>
 <section id="p-term" class="page">
 <div class="row"><button onclick="go('editor')">←</button><b style="flex:1">Terminal</b><button onclick="Py.stop()">■</button><button onclick="term()">↻</button></div>
+<div class="row"><button onclick="zoomTerm(-1)">A−</button><button onclick="zoomTerm(1)">A+</button><button onclick="copyTerm()">Copy</button><button onclick="xt.paste(Py.pasteText())">Paste</button></div>
 <div id="xt"></div><div id="tkeys"></div>
 </section>
 <section id="p-debug" class="page">
@@ -122,7 +125,8 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <section id="p-packages" class="page">
   <div class="row"><button onclick="go('editor')">←</button><b>Pip packages</b></div>
   <div class="row"><input id="pkg" placeholder="package name" autocapitalize="off"></div>
-  <div class="row"><button onclick="pip('install')">Install</button><button onclick="pip('uninstall')">Remove</button><button onclick="pip('list')">Installed list</button></div>
+  <div class="row"><button onclick="pip('install')">Install</button><button onclick="pip('uninstall')">Remove</button></div>
+  <div class="scroll" id="plist">Loading…</div>
 </section>
 <section id="p-search" class="page">
 <div class="row"><button onclick="go('editor')">←</button><input id="pq" placeholder="Search all files" autocapitalize="off" oninput="findAll()"></div>
@@ -153,7 +157,7 @@ const cm = CodeMirror($('ed'), {mode:'python', theme:'app', lineNumbers:true,
 function save(){ clearTimeout(timer); if(cur) Py.save(cur, cm.getValue()); }
 cm.on('change', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
 const docs = {};
-let wrap = false, runLow = false;
+let wrap = false, runLow = false, places = {}, termSize = 13;
 const openDirs = new Set();
 function drawer(open){ $('drawer').hidden = $('shade').hidden = !open; }
 function go(name){
@@ -162,10 +166,12 @@ function go(name){
   if($('n-' + name)) $('n-' + name).classList.remove('new');
   for(const k of ['console','term','debug','packages','settings','search']) $('p-' + k).classList.toggle('on', k === name);
   if(name === 'editor') cm.refresh();
+  if(name === 'packages' && !$('go').disabled) Py.listPackages();
   if(name === 'debug') listBreakpoints();
 }
 function back(){
   if(closeDialog) closeDialog(null);
+  else if(!$('act').hidden) $('act').hidden = true;
   else if(!$('add').hidden) $('add').hidden = true;
   else if(!$('menu').hidden) $('menu').hidden = true;
   else if(!$('drawer').hidden) drawer(false);
@@ -194,6 +200,7 @@ function drawTree(list){
     h.append(t, small('＋', () => newFile(key ? key + '/' : '')));
     if(key && ![...all, ...list].some(p => p.startsWith(key + '/'))) h.append(small('×', () => removeFolder(key)));
     d.append(h);
+    if(key) h.oncontextmenu = e => { e.preventDefault(); actions(key); };
     d.open = !key || openDirs.has(key) || cur.startsWith(key + '/');
     d.ontoggle = () => d.open ? openDirs.add(key) : openDirs.delete(key);
     (key ? node(parent(key)) : $('list')).append(d);
@@ -204,6 +211,7 @@ function drawTree(list){
   for(const path of list){
     const b = small(path.split('/').pop(), () => { openFile(path); go('editor'); });
     b.className = path === cur ? 'on' : '';
+    b.oncontextmenu = e => { e.preventDefault(); actions(path); };
     node(parent(path)).append(b);
   }
 }
@@ -218,6 +226,7 @@ function removeFolder(key){
   openDirs.delete(key); save(); show(cur);
 }
 function show(name){
+  note();
   const list = JSON.parse(Py.list());
   mark([]);
   if(nowLine) cm.removeLineClass(nowLine, 'background', 'now');
@@ -225,8 +234,11 @@ function show(name){
   cur = list.includes(name) ? name : list[0];
   $('title').textContent = cur;
   drawTree(list);
-  if(!docs[cur]) docs[cur] = CodeMirror.Doc(Py.read(cur), 'python');
+  const fresh = !docs[cur];
+  if(fresh) docs[cur] = CodeMirror.Doc(Py.read(cur), 'python');
   cm.swapDoc(docs[cur]);
+  const at = places[cur];
+  if(fresh && at){ cm.setCursor(at[0], at[1]); setTimeout(() => cm.scrollTo(null, at[2])); }
   tabs = tabs.filter(n => list.includes(n));
   if(!tabs.includes(cur)) tabs.push(cur);
   ver++;
@@ -260,8 +272,14 @@ function closeTab(name){
   tabs.splice(i, 1);
   show(name === cur ? tabs[Math.max(0, i - 1)] : cur);
 }
+function note(){
+  if(cur && docs[cur] && cm.getDoc() === docs[cur]){ const c = cm.getCursor(); places[cur] = [c.line, c.ch, cm.getScrollInfo().top]; }
+}
+let placeTimer;
+for(const e of ['cursorActivity', 'scroll']) cm.on(e, () => { clearTimeout(placeTimer); placeTimer = setTimeout(remember, 500); });
 function remember(){
-  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow}));
+  note();
+  Py.save('.settings.json', JSON.stringify({tabs, cur, themeName, size, wrap, runLow, places, termSize}));
 }
 function look(){
   document.body.dataset.theme = themeName;
@@ -344,6 +362,97 @@ async function gotoLine(){
   const n = parseInt(await dialog('Go to line', '', 'Go'), 10);
   if(n > 0){ cm.setCursor(n - 1, 0); cm.focus(); }
 }
+function zoomTerm(step){
+  termSize = Math.min(24, Math.max(8, termSize + step));
+  xt.options.fontSize = termSize; setTimeout(fit, 80); remember();
+}
+function copyTerm(){
+  let text = xt.getSelection();
+  if(!text){
+    const buf = xt.buffer.active, lines = [];
+    for(let i = 0; i < xt.rows; i++) lines.push(buf.getLine(buf.viewportY + i)?.translateToString(true) || '');
+    text = lines.join('\n').trimEnd();
+  }
+  Py.copyText(text); toast('Copied');
+}
+let target = null;
+function actions(path){ target = path; $('an').textContent = path; $('act').hidden = false; }
+async function act(kind){
+  const from = target, parts = from.split('/'), name = parts.pop(), dir = parts.join('/');
+  const join = (d, n) => d ? d + '/' + n : n;
+  const under = f => f === from || f.startsWith(from + '/');
+  let to = null;
+  if(kind === 'delete'){
+    if(!await dialog('Delete ' + from + '?', null, 'Delete')) return;
+  } else if(kind === 'duplicate'){
+    to = join(dir, name.replace(/(\.[^.]*)?$/, '_copy$1'));
+  } else {
+    const v = await dialog(kind === 'move' ? 'Move to folder (empty = workspace)' : 'New name', kind === 'move' ? dir : name, 'OK');
+    if(v === null) return;
+    to = kind === 'move' ? join(clean(v).replace(/\/+$/, ''), name) : join(dir, v.replace(/\//g, ''));
+    if(to === from || !to || to.endsWith('/')) return;
+  }
+  save();
+  if(kind === 'duplicate'){ if(!Py.duplicate(from, to)) toast('A copy already exists'); return show(cur); }
+  clearTimeout(timer);
+  if(kind === 'delete') Py.remove(from);
+  else if(!Py.rename(from, to)) return toast('Could not do that');
+  for(const f of Object.keys(docs)) if(under(f)){ if(to) docs[to + f.slice(from.length)] = docs[f]; delete docs[f]; }
+  for(const f of Object.keys(places)) if(under(f)){ if(to) places[to + f.slice(from.length)] = places[f]; delete places[f]; }
+  tabs = tabs.flatMap(f => under(f) ? (to ? [to + f.slice(from.length)] : []) : [f]);
+  const next = under(cur) ? (to ? to + cur.slice(from.length) : undefined) : cur;
+  cur = null;
+  show(next);
+}
+function tidy(source){
+  const tabsOnly = !/^ /m.test(source), out = [];
+  let q = null, blank = 0;
+  for(let line of source.split('\n')){
+    const inside = q;
+    for(let i = 0; i < line.length;){
+      const c = line[i];
+      if(q){
+        if(c === '\\') i += 2;
+        else if(line.startsWith(q, i)){ q = null; i += 3; }
+        else i++;
+      } else if(c === '#') break;
+      else if(c === '"' || c === "'"){
+        if(line.startsWith(c + c + c, i)){ q = c + c + c; i += 3; }
+        else { i++; while(i < line.length && line[i] !== c) i += line[i] === '\\' ? 2 : 1; i++; }
+      } else i++;
+    }
+    if(!q) line = line.replace(/[ \t]+$/, '');
+    if(!inside){
+      if(tabsOnly) line = line.replace(/^\t+/, t => '    '.repeat(t.length));
+      blank = line ? 0 : blank + 1;
+      if(blank > 2) continue;
+    }
+    out.push(line);
+  }
+  return q ? out.join('\n') : out.join('\n').replace(/\n*$/, '\n');
+}
+function format(){
+  if(!/\.py$/i.test(cur)) return toast('Format works on Python files');
+  const before = cm.getValue(), after = tidy(before);
+  if(after === before) return toast('Already tidy');
+  const at = cm.getCursor();
+  cm.replaceRange(after, {line:0, ch:0}, {line:cm.lastLine()});
+  cm.setCursor(at); toast('Formatted');
+}
+function packages(text){
+  const json = text.split('\n').find(l => l.startsWith('['));
+  if(!json){ $('plist').textContent = 'Could not read the package list'; return; }
+  $('plist').replaceChildren(...JSON.parse(json).map(p => {
+    const row = document.createElement('div'), label = document.createElement('span'), b = document.createElement('button');
+    row.className = 'pkg';
+    label.textContent = p.name + ' ' + p.version;
+    b.textContent = 'Remove';
+    b.onclick = async () => { if(await dialog('Remove ' + p.name + '?', null, 'Remove')){ $('pkg').value = p.name; pip('uninstall'); } };
+    row.append(label);
+    if(p.name !== 'pip') row.append(b);
+    return row;
+  }));
+}
 function session(title, start){
   if($('go').disabled) return;
   mode = 'out'; save(); resume(); clearLog(); $('ctitle').textContent = title; go('console'); start();
@@ -369,7 +478,7 @@ function term(){
   if($('go').disabled) return;
   go('term');
   if(!xt){
-    xt = new Terminal({fontSize:13, cursorBlink:true});
+    xt = new Terminal({fontSize:termSize, cursorBlink:true});
     xt.open($('xt'));
     xt.onData(keys);
     for(const [label, data] of [['Esc','\x1b'],['Tab','\t'],['Ctrl',null],['/','/'],['-','-'],['↑','\x1b[A'],['|','|'],['~','~'],
@@ -620,6 +729,7 @@ try { saved = JSON.parse(Py.read('.settings.json')); } catch(e) {}
 tabs = saved.tabs || [];
 themeName = ['midnight','aurora','light'].includes(saved.themeName) ? saved.themeName : 'midnight';
 runLow = !!saved.runLow;
+places = saved.places || {}; termSize = saved.termSize || 13;
 size = saved.size || 14;
 wrap = !!saved.wrap;
 look();
