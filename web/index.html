@@ -529,7 +529,8 @@ function out(s){
   if(!$('p-console').classList.contains('on')) $('n-console').classList.add('new');
 }
 let logText = '';
-new MutationObserver(() => { if($('log').lastChild !== $('typed')) $('log').append($('typed')); }).observe($('log'), {childList:true});
+const typedEl = $('typed'); // kept here because redrawing the log removes it from the page
+new MutationObserver(() => { if($('log').lastChild !== typedEl) $('log').append(typedEl); }).observe($('log'), {childList:true});
 function clearLog(){ logText = ''; render(); }
 function render(){
   const safe = logText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
