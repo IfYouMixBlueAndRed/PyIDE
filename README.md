@@ -1,22 +1,46 @@
-# PyIDE
+# MPyIDE
 
-A Python IDE for Android (arm64, Android 8+): editor, projects, console, pip, autocomplete, error checks and debugger.
+A Python IDE for Android, built entirely on your phone with Termux.
 
-## Build (in Termux from F-Droid)
+## Features
 
-    termux-setup-storage
-    bash build.sh
+- **Editor:** syntax highlighting, file tabs, two rows of coding keys, search across the project and a basic formatter
+- **Run and debug:** Python 3.14 on the device, Stop and Rerun, breakpoints, and saved run arguments
+- **Terminal:** up to three shell sessions with `python` and `pip`
+- **Files:** folders, long-press actions, saving back to phone files, ZIP backup and restore
+- **Packages:** install, list and remove with pip
+- **Themes:** Midnight, Aurora and Light
 
-The APK appears in Downloads.
+## Install
 
-## Limits
+Download the APK from the [Releases page](https://github.com/IfYouMixBlueAndRed/PyIDE/releases). Android 8.0 or later is required.
 
-Packages with native code need a prebuilt Android wheel. Only install packages you trust.
+## Build it yourself
 
-## Third-party software
+In Termux:
 
-The APK includes CPython (PSF License), CodeMirror, Jedi, parso and pyflakes (MIT).
+```sh
+pkg install git
+termux-setup-storage
+git clone https://github.com/IfYouMixBlueAndRed/PyIDE.git
+cd PyIDE
+bash build.sh
+```
 
-### Plannings
+The signed APK is saved to your Downloads folder. Your signing key stays on your device. Never commit it.
 
-To enable the app run graphical Python Codes.
+## Limitations
+
+- The terminal uses Android's built-in shell. It has no `pkg` command or Git.
+- Graphics libraries such as pygame, Kivy and Panda3D are not supported yet.
+
+## Roadmap
+
+- **2.0:** Git support
+- **Later:** graphics, starting with pygame
+
+## Credits
+
+- Editor: [CodeMirror](https://codemirror.net/5/). Terminal: [xterm.js](https://xtermjs.org/).
+- "Python" and the Python logos are trademarks of the Python Software Foundation. MPyIDE is not affiliated with or endorsed by the PSF.
+- The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
