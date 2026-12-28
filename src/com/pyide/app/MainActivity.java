@@ -20,6 +20,29 @@ public class MainActivity extends Activity {
     WebView web;
     File projects;
     volatile Process proc;
+    boolean keeping;
+    final android.os.Handler ticker = new android.os.Handler(android.os.Looper.getMainLooper());
+    final Runnable keepWatch = new Runnable() {
+        @Override
+        public void run() {
+            Process p = proc;
+            boolean active = (p != null && p.isAlive()) || !terms.isEmpty();
+            if (active != keeping) {
+                Intent service = new Intent(MainActivity.this, KeepAliveService.class);
+                try {
+                    if (active) {
+                        if (android.os.Build.VERSION.SDK_INT >= 33)
+                            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9);
+                        startForegroundService(service);
+                    } else stopService(service);
+                    keeping = active;
+                } catch (RuntimeException ignored) {
+                    // Android refuses to start it from the background; try again later
+                }
+            }
+            ticker.postDelayed(this, 1500);
+        }
+    };
     // Terminals run beside the file runner, one process each
     final java.util.Map<Integer, Process> terms = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -61,6 +84,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        keepWatch.run();
         projects = new File(getFilesDir(), "projects");
         projects.mkdirs();
         if (projects.list().length == 0) {
@@ -707,6 +731,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        ticker.removeCallbacks(keepWatch);
+        stopService(new Intent(this, KeepAliveService.class));
         for (Process p : terms.values()) p.destroy();
         stop();
         if (helper != null) helper.destroy();

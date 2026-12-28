@@ -81,11 +81,12 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div id="menu" hidden onclick="this.hidden=true"><div class="sheet">
 <h4>Edit</h4><div class="grid"><button onclick="cm.undo()">Undo</button><button onclick="cm.redo()">Redo</button><button onclick="openFind()">Find</button><button onclick="gotoLine()">Go to line</button><button onclick="format()">Format</button><button onclick="cm.toggleComment({indent:true})">Comment</button><button onclick="save(); toast('Saved')">Save</button><button onclick="debug()">Debug</button></div>
 <div class="grid"><button onclick="go('search'); $('pq').focus()">Search project</button></div>
-<h4>Project</h4><div class="grid"><button onclick="runOptions()">Run options</button><button onclick="save(); Py.exportProject('')">Backup all</button><button onclick="Py.importFile()">Restore ZIP</button></div>
+<h4>Project</h4><div class="grid"><button onclick="runOptions()">Run options</button><button onclick="drawingTest()">Drawing test</button><button onclick="save(); Py.exportProject('')">Backup all</button><button onclick="Py.importFile()">Restore ZIP</button></div>
 <h4>This file</h4><div class="grid"><button onclick="renameFile()">Rename</button><button onclick="save(); Py.exportFile(cur)">Export</button><button onclick="save(); Py.exportProject(cur)">Export ZIP</button><button onclick="delFile()">Delete</button></div>
 </div></div>
 <div id="dlg" hidden><form id="df"><h4 id="dt"></h4><input id="di" autocapitalize="off" autocomplete="off"><div class="row"><button type="button" id="dc">Cancel</button><button id="dk">OK</button></div></form></div>
 <div id="toast" hidden></div>
+<div id="draw" class="over" hidden onclick="this.hidden=true"><div class="sheet"><canvas id="canvas" width="300" height="300" style="display:block;margin:10px auto;background:#000"></canvas></div></div>
 <div id="tsel" class="over" hidden><div class="sheet"><div class="row"><button onclick="pasteTerm()">Paste</button><b style="flex:1">Hold text to select and copy</b><button onclick="$('tsel').hidden=true">×</button></div><pre id="tt"></pre></div></div>
 <div id="act" class="over" hidden onclick="this.hidden=true"><div class="sheet"><h4 id="an"></h4><div class="grid"><button onclick="act('rename')">Rename</button><button onclick="act('move')">Move</button><button onclick="act('duplicate')">Duplicate</button><button onclick="act('delete')">Delete</button></div></div></div>
 <div id="add" hidden onclick="this.hidden=true"><div onclick="event.stopPropagation()">
@@ -144,6 +145,28 @@ section{flex:1;min-height:0;display:none;flex-direction:column}section.on{displa
 <div class="row set">Run button<button onclick="runLow=!runLow; look(); remember()" id="rb"></button></div>
 </section>
 <link rel="stylesheet" href="xterm.css">
+<script>
+// Kept in its own script so it still works when the main one fails
+function showError(text){
+  let box = document.getElementById('err');
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'err';
+    box.style.cssText = 'position:fixed;left:10px;right:10px;bottom:20px;z-index:99;background:#3a1418;color:#fff;border-radius:14px;padding:12px;font:12px monospace';
+    const log = document.createElement('pre'), copy = document.createElement('button'), close = document.createElement('button');
+    log.style.cssText = 'max-height:30vh;overflow:auto;white-space:pre-wrap';
+    copy.textContent = 'Copy';
+    close.textContent = 'Close';
+    copy.onclick = () => Py.copyText(log.textContent);
+    close.onclick = () => box.remove();
+    box.append(log, copy, ' ', close);
+    document.body.append(box);
+  }
+  box.firstChild.textContent = (box.firstChild.textContent + text + '\n').slice(-3000);
+}
+addEventListener('error', e => showError(e.message ? e.message + ' (line ' + e.lineno + ')' : 'Could not load ' + (e.target.src || e.target.href)), true);
+addEventListener('unhandledrejection', e => showError(String(e.reason?.stack || e.reason)));
+</script>
 <script src="xterm.js"></script>
 <script src="codemirror.min.js"></script>
 <script src="python.min.js"></script>
@@ -176,6 +199,7 @@ function go(name){
 function back(){
   if(closeDialog) closeDialog(null);
   else if(!$('act').hidden) $('act').hidden = true;
+  else if(!$('draw').hidden) $('draw').hidden = true;
   else if(!$('tsel').hidden) $('tsel').hidden = true;
   else if(!$('add').hidden) $('add').hidden = true;
   else if(!$('menu').hidden) $('menu').hidden = true;
@@ -298,6 +322,20 @@ function look(){
   cm.setOption('lineWrapping', wrap);
   cm.getWrapperElement().style.fontSize = size + 'px';
   cm.refresh();
+}
+function drawSquare([x, y, side, color]){
+  const g = $('canvas').getContext('2d');
+  g.clearRect(0, 0, 300, 300);
+  g.fillStyle = color;
+  g.fillRect(x, y, side, side);
+  $('draw').hidden = false;
+}
+function drawingTest(){
+  save();
+  if(!JSON.parse(Py.list()).includes('square.py'))
+    Py.save('square.py', '# Drawing experiment: change the numbers or the colour\nimport json\n\nx, y, side, color = 75, 75, 150, "tomato"\nprint("\\x1e" + json.dumps({"square": [x, y, side, color]}) + "\\x1f", end="")\n');
+  openFile('square.py');
+  run('square.py');
 }
 function zoom(step){ size = Math.min(26, Math.max(10, size + step)); look(); for(const t of terms) t.xt.options.fontSize = size; remember(); }
 function setTheme(t){ themeName = t; look(); remember(); }
@@ -685,7 +723,7 @@ function send(){
 function out(s){
   if(mode === 'term') return xt.write(s);
   if(/\n\[(finished|stopped)/.test(s)) resume();
-  s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { pause(JSON.parse(json)); return ''; });
+  s = (pending + s).replace(/\x1e([^\x1f]*)\x1f/g, (m, json) => { const d = JSON.parse(json); d.square ? drawSquare(d.square) : pause(d); return ''; });
   const cut = s.indexOf('\x1e');
   pending = cut < 0 ? '' : s.slice(cut);
   if(cut >= 0) s = s.slice(0, cut);
